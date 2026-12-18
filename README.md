@@ -19,6 +19,19 @@ Architecture
 Data Structures
 Contract Functions
 Allowed token list
+
+### Supported settlement currencies
+
+The frontend recognizes the following Stellar stablecoins for display and
+network configuration:
+
+| Currency | Network | Contract/SAC address |
+| --- | --- | --- |
+| USDC | Testnet | Configure with `VITE_STELLAR_TESTNET_USDC_ADDRESS` |
+| EURC | Testnet | Configure with `VITE_STELLAR_TESTNET_EURC_ADDRESS` |
+
+The contract allowlist remains authoritative; adding a symbol to the frontend
+does not approve a token on-chain.
 Invoice hash
 rebalance_milestones
 Milestone Payee Splits

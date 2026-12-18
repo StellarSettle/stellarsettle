@@ -30,6 +30,7 @@ export type Shipment = {
   milestone_count: number;
   open_disputes: number;
   created_at: number;
+  referral_fee_bps?: number;
 };
 export type Milestone = { index: number; name: string; payment_percent: number; status: string };
 export type DisputeEvidence = {
