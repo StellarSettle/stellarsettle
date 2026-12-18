@@ -5,6 +5,7 @@ Thank you for your interest in contributing to StellarSettle! This guide covers 
 ## Table of Contents
 
 - [Development Setup](#development-setup)
+- [Devcontainer & GitHub Codespaces](#devcontainer--github-codespaces)
 - [Running Tests](#running-tests)
 - [Code Style & Formatting](#code-style--formatting)
 - [Pre-commit Hooks](#pre-commit-hooks)
@@ -53,6 +54,36 @@ PORT=3001
 NEXT_PUBLIC_API_URL=http://localhost:3001
 NEXT_PUBLIC_NETWORK=testnet
 ```
+
+---
+
+## Devcontainer & GitHub Codespaces
+
+The repository ships a [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) configuration that preinstalls all prerequisites — **Rust**, **Node.js 22**, and the **Stellar CLI** — so you can start contributing without any manual setup. Once the container finishes building, `make test` should pass immediately.
+
+### GitHub Codespaces
+
+1. On the repository page, click **Code → Codespaces → Create codespace on main**.
+2. Wait for the container to build (the first build takes a few minutes).
+3. Open a terminal in the Codespace and run:
+
+   ```bash
+   make test
+   ```
+
+### Local Devcontainer
+
+You can use the same configuration locally with either:
+
+- **VS Code:** install the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers), then run **Dev Containers: Reopen in Container** from the command palette.
+- **`devcontainer` CLI:** from the repository root, run:
+
+  ```bash
+  devcontainer up --workspace-folder .
+  devcontainer exec --workspace-folder . make test
+  ```
+
+See the [README](README.md) for the full list of `Makefile` targets (e.g. `make test`, `make fmt`, `make lint`, `make ci`).
 
 ---
 
