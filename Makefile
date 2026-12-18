@@ -1,4 +1,4 @@
-.PHONY: help test lint fmt dev clean build
+.PHONY: help test lint fmt dev clean build deploy-testnet
 
 # Default target
 help:
@@ -14,6 +14,7 @@ help:
 	@echo "  fmt-check  Check if code is formatted without making changes"
 	@echo "  dev        Start all dev servers (contracts watcher, backend, frontend)"
 	@echo "  build      Build all packages for production"
+	@echo "  deploy-testnet  Deploy contracts to testnet"
 	@echo "  clean      Remove build artifacts and dependencies"
 	@echo "  help       Show this help message"
 	@echo ""
@@ -58,7 +59,7 @@ test-frontend:
 # Lint Targets
 # =============================================================================
 
-lint: lint-contracts lint-backend lint-frontend
+lint: lint-contracts lint-backend lint-frontend fmt-check
 	@echo "✓ All linters passed"
 
 lint-contracts:
@@ -125,6 +126,18 @@ build-backend:
 build-frontend:
 	@echo "Building frontend..."
 	cd frontend && npm run build
+
+# =============================================================================
+# Deploy Targets
+# =============================================================================
+
+STELLAR_ACCOUNT ?= default
+STELLAR_NETWORK ?= testnet
+
+deploy-testnet:
+	@echo "Deploying contracts to $(STELLAR_NETWORK)..."
+	cd contracts/stellarsettle && make deploy-testnet STELLAR_ACCOUNT=$(STELLAR_ACCOUNT) STELLAR_NETWORK=$(STELLAR_NETWORK)
+	@echo "✓ Contracts deployed to $(STELLAR_NETWORK)"
 
 # =============================================================================
 # Development Targets

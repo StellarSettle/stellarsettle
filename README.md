@@ -2541,6 +2541,16 @@ stellar keys generate --global my-account --network testnet
 stellar keys fund my-account --network testnet
 ```
 
+### Makefile shortcuts
+
+A root `Makefile` wraps the most common developer commands. All targets must be
+run from the repository root:
+
+- `make build` — builds all Rust contracts in the Cargo workspace (`cargo build --workspace` plus the contract WASM builds).
+- `make test` — runs all tests: Rust workspace tests (`cargo test --workspace`), backend and frontend Node tests (`npm test` in `backend/` and `frontend/`).
+- `make lint` — lints all packages (Rust `cargo fmt --check` / `cargo clippy` and the Node lint scripts in `backend/` and `frontend/`).
+- `make deploy-testnet` — deploys the contracts to Stellar testnet using the Stellar CLI and the configured `STELLAR_ACCOUNT`.
+
 ---
 
 Setup & Installation

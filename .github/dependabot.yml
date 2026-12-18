@@ -22,6 +22,26 @@ updates:
     pull-request-branch-name:
       separator: "/"
 
+  # Cargo dependencies (contracts workspace)
+  - package-ecosystem: cargo
+    directory: "/contracts"
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: monday
+      time: "03:45"
+    open-pull-requests-limit: 5
+    reviewers:
+      - ZeeTech374
+    labels:
+      - dependencies
+      - cargo
+    commit-message:
+      prefix: "chore(cargo):"
+      include: "scope"
+    pull-request-branch-name:
+      separator: "/"
+
   # Frontend npm dependencies
   - package-ecosystem: npm
     directory: "/frontend"
