@@ -1,0 +1,74 @@
+# Clippy configuration for the StellarSettle workspace.
+#
+# Two jobs:
+#   1. Keep the shared lint policy in one place so CI (`cargo clippy -- -D
+#      warnings`) and local runs agree.
+#   2. Explicitly ban a small set of APIs that are almost always wrong in a
+#      Soroban contract or a Node/TS backend, even when clippy's default lint
+#      set would not flag them.
+#
+# Docs: https://doc.rust-lang.org/clippy/configuration.html
+
+# Don't refuse to lint a crate just because it changes its public API; we
+# want the lint signal to survive API evolution during a breaking release.
+avoid-breaking-exported-api = false
+
+# ---------------------------------------------------------------------------
+# Disallowed methods — hard-banned everywhere in the workspace.
+# ---------------------------------------------------------------------------
+#
+# Each entry below is something we have a concrete reason to forbid. Keep
+# reasons short; the PR description for any new entry should explain it.
+disallowed-methods = [
+    # `std::process::exit` / `abort` kill the whole Soroban test runner instead
+    # of returning an error. In a `#[contractimpl]` panic! is the only legal
+    # abort; in tests an assert! is what you want.
+    { path = "std::process::abort", reason = "use panic! or assert! in contracts; never kill the process" },
+    { path = "std::process::exit",  reason = "use panic! or assert! in contracts; never kill the process" },
+
+    # `dbg!` left in a contract or backend handler writes to the host stderr
+    # (not the contract log) and disappears in production; use the event/log
+    # APIs the project already has.
+    { path = "std::dbg", reason = "use log/events; dbg! does not work inside Soroban wasm" },
+
+    # `std::env::var` reads the host's environment. Soroban contracts have no
+    # env-var access; the backend reads config through `process.env` in TS.
+    { path = "std::env::var", reason = "contracts have no env; backend reads process.env in TS" },
+
+    # `std::time::SystemTime` / `Instant` are wall-clock on the host, not the
+    # ledger clock. Soroban code must use `env.ledger().timestamp()` /
+    # `env.ledger().sequence()`.
+    { path = "std::time::Instant::now", reason = "use env.ledger().timestamp()/sequence(); host time is not ledger time" },
+    { path = "std::time::SystemTime::now", reason = "use env.ledger().timestamp()/sequence(); host time is not ledger time" },
+]
+
+# ---------------------------------------------------------------------------
+# Disallowed types — types that should never appear in contract storage or
+# in the backend's request/response types.
+# ---------------------------------------------------------------------------
+disallowed-types = [
+    # `HashMap` from std is not available in `#![no_std]` contracts and is
+    # non-deterministic (iteration order). Use `soroban_sdk::Map` or a
+    # `Vec`-backed structure.
+    { path = "std::collections::HashMap", reason = "no_std contracts cannot use std HashMap; use soroban_sdk::Map" },
+
+    # `f64`/`f32` floating point is not deterministic across platforms and
+    # cannot be serialized in Soroban storage. All on-chain math is integer.
+    { path = "f64", reason = "non-deterministic and not a soroban contracttype; use integer/fixed-point" },
+    { path = "f32", reason = "non-deterministic and not a soroban contracttype; use integer/fixed-point" },
+]
+
+# ---------------------------------------------------------------------------
+# Lints promoted to errors across the workspace.
+# ---------------------------------------------------------------------------
+#
+# These are the clippy lints we want to fail CI (rather than merely warn).
+# They are the ones where "it compiled" does not mean "it is correct".
+#
+# NOTE: `clippy::unwrap_used` is deliberately NOT in this list — see
+# `docs/SECURITY.md` / the #392 PR description. Soroban's storage and Vec
+# APIs return Option, and the crate currently uses `unwrap_or_else(||
+# panic!(...))` / `unwrap()` throughout production code. Converting those is
+# tracked as a follow-up (issue #396). Once that lands, `clippy::unwrap_used`
+# can be added here and `#![deny(clippy::unwrap_used)]` added to the crate
+# roots.

@@ -9,6 +9,24 @@ exclude = []
 [workspace.dependencies]
 soroban-sdk = "30"
 
+# Workspace-wide lint policy. Each crate opts in with `[lints] workspace = true`
+# in its own Cargo.toml (see contracts/*/Cargo.toml). The levels here are the
+# ones we want CI (`cargo clippy -- -D warnings`) to fail on.
+#
+# Notes:
+#   - `clippy::unwrap_used` is intentionally NOT listed here; see clippy.toml
+#     and the #392 PR description. It will be added once the follow-up
+#     conversion of Soroban's `Option` reads is complete.
+[workspace.lints.clippy]
+# Panics in library code are a real correctness signal in a Soroban contract,
+# but the contract entry points are expected to panic on invalid input (that
+# is Soroban's revert mechanism). Lint only obvious mistakes:
+uninlined_format_args = "deny"
+manual_let_else = "deny"
+needless_collect = "deny"
+redundant_clone = "deny"
+unnecessary_to_owned = "deny"
+
 [profile.release]
 opt-level = "z"
 overflow-checks = true
