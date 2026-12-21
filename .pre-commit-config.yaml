@@ -2,6 +2,9 @@
 # Runs linting and formatting checks before every commit
 # Install: pip install pre-commit && pre-commit install
 # Run manually: pre-commit run --all-files
+#
+# The pre-push hook below additionally runs the full contract test suite
+# before `git push`, so broken tests never reach a remote branch.
 
 repos:
   # Rust: Format check with cargo fmt
@@ -41,6 +44,16 @@ repos:
         types: [javascript, typescript]
         pass_filenames: false
         stages: [commit]
+
+      # Rust: Run the full contract test suite before pushing.
+      # Prevents pushing a branch with broken contract tests.
+      - id: cargo-test-contracts
+        name: cargo test (contracts)
+        entry: bash -c 'cargo test --workspace --manifest-path Cargo.toml'
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-push]
 
   # YAML: Basic syntax check
   - repo: https://github.com/pre-commit/pre-commit-hooks
