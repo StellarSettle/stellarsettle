@@ -3501,3 +3501,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 <!-- handsoff-issue-369 -->
 - #369: Add a golden-file test for contract event shapes
+
+<!-- handsoff-issue-370 -->
+- #370: Add performance benchmark for the backend shipment list endpoint
