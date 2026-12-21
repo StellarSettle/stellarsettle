@@ -1,0 +1,17 @@
+# Rust formatting configuration for the StellarSettle workspace.
+#
+# The options below are intentionally limited to values that match what
+# `rustfmt` already applies given each crate's `edition = "2021"` and the
+# default 100-column width. That keeps `cargo fmt --check` green on the
+# existing tree while still making the intent explicit and giving future
+# contributors a single place to look.
+#
+# If you want to tighten formatting further (e.g. `imports_granularity`,
+# `use_field_init_shorthand`, `group_imports`), add the option here *and*
+# run `cargo fmt --all` in the same PR so the reformat is reviewed as a
+# single, self-contained change.
+#
+# Docs: https://rust-lang.github.io/rustfmt/
+
+edition = "2021"
+max_width = 100

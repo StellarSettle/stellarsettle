@@ -1,0 +1,42 @@
+name: Dependency Review
+
+on:
+  pull_request:
+    # Only run when a lockfile (or manifest) changes.
+    paths:
+      - '**/package-lock.json'
+      - '**/package.json'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - '**/Cargo.toml'
+      - '.github/workflows/dependency-review.yml'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dependency-review:
+    name: Review dependency changes
+    runs-on: ubuntu-latest
+
+    steps:
+      # actions/checkout v7.0.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/dependency-review-action v4.5.0
+      - name: Dependency Review
+        uses: actions/dependency-review-action@3b139cfc5fae8b618d3eae3675e383bb1769c019
+        with:
+          # Fail the PR on high or critical vulnerabilities.
+          fail-on-severity: high
+          # Also block dependencies whose license is not allowed.
+          # (Kept permissive to match deny.toml; tighten later if desired.)
+          allow-licenses: >-
+            MIT, MIT-0, Apache-2.0, Apache-2.0 WITH LLVM-exception,
+            BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unlicense, CC0-1.0,
+            0BSD, MPL-2.0, Unicode-3.0, Unicode-DFS-2016
+          # Show the full diff summary in the PR comment.
+          comment-summary-in-pr: on-failure
+          # Don't warn on pre-existing (unchanged) advisories.
+          warn-only: false

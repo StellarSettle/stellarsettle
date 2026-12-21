@@ -114,3 +114,34 @@ jobs:
       - name: Check bundle size budget
         working-directory: frontend
         run: npm run size
+
+  commitlint:
+    name: Commitlint
+    runs-on: ubuntu-latest
+    # Only meaningful on PRs (where a commit range is well-defined).
+    if: github.event_name == 'pull_request'
+    steps:
+      # actions/checkout v7.0.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          # Need enough history to walk every commit in the PR.
+          fetch-depth: 0
+
+      - name: Setup Node
+        # actions/setup-node v7.0.0
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Lint every commit in the PR
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          HEAD="${{ github.event.pull_request.head.sha }}"
+          # npx commitlint --from ... --to ... validates each commit subject.
+          npx --no -- commitlint --from "$BASE" --to "$HEAD" --verbose
