@@ -13,6 +13,7 @@
     "lint": "biome check src test",
     "test": "node --test --experimental-strip-types src/**/*.test.ts",
     "test:e2e": "node --test --experimental-strip-types test/*.integration.test.ts src/local-sandbox.test.ts ../e2e/backend-sandbox-event.test.ts",
+    "test:load": "node scripts/load-test-events.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:migrate": "node --experimental-strip-types src/migrate.ts up",
     "db:rollback": "node --experimental-strip-types src/migrate.ts down"
