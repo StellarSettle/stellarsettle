@@ -3501,3 +3501,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 <!-- handsoff-issue-378 -->
 - #378: Add a FAQ section to the README
+
+<!-- handsoff-issue-379 -->
+- #379: Add inline Rust doc comments to all public contract functions
