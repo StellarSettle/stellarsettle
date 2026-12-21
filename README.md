@@ -3498,3 +3498,12 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 - #256: Add contract test for the full happy-path lifecycle
 <!-- handsoff-issue-252 -->
 - #252: Add contract code coverage reporting to CI
+
+<!-- handsoff-issue-369 -->
+- #369: Add a golden-file test for contract event shapes
+
+<!-- handsoff-issue-370 -->
+- #370: Add performance benchmark for the backend shipment list endpoint
+
+<!-- handsoff-issue-371 -->
+- #371: Add a contract security test: attempt to drain escrow without milestones
