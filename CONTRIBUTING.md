@@ -243,17 +243,22 @@ git checkout -b docs/update-readme
 
 ### Commit Messages
 
-Write clear, concise commit messages:
+Commit messages are enforced with [commitlint](https://commitlint.js.org/)
+using the [Conventional Commits](https://www.conventionalcommits.org/) rules.
+A `commit-msg` pre-commit hook runs `commitlint --edit` on every commit, and
+CI runs `commitlint` over every commit in a PR, so non-conventional messages
+will block both your commit and the PR.
 
-```
-Add support for multi-signature settlements
+Format: `<type>(<scope>): <subject>`
 
-- Implement multisig proposal voting
-- Add smart contract validation
-- Update UI to show pending approvals
+- **type** — one of: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`,
+  `test`, `build`, `ci`, `chore`, `revert`.
+- **scope** (optional) — one of: `contracts`, `loan-manager`, `backend`,
+  `frontend`, `ci`, `docs`, `deps`, `release`.
+- **subject** — short, imperative, no trailing period, ≤ 100 chars total.
 
-Closes #123
-```
+Examples:
+
 
 ### Before Pushing
 
