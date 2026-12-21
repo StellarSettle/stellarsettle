@@ -35,12 +35,18 @@ use crate::storage::{
 };
 
 /// Sentinel repay amount for full-liquidation mode.
+///
+/// Pass this as `repay_amount` to [`LoanManagerContract::liquidate`] to
+/// repay the entire outstanding debt and drain the position.
 pub const FULL_REPAY_SENTINEL: i128 = i128::MAX;
 
 // ============================================================
 // CONTRACT
 // ============================================================
 
+/// The loan manager contract entry point.
+///
+/// All state-changing functions live in the `#[contractimpl]` block below.
 #[contract]
 pub struct LoanManagerContract;
 
@@ -48,9 +54,13 @@ pub struct LoanManagerContract;
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiquidationResult {
+    /// Debt-token units the liquidator paid into the pool.
     pub repay_units: i128,
+    /// Collateral units the liquidator received.
     pub seize_units: i128,
+    /// Effective liquidation bonus applied, in basis points.
     pub bonus_bps: u32,
+    /// Bad debt written off through socialization (0 when none).
     pub bad_debt_socialized: i128,
 }
 
@@ -171,6 +181,9 @@ impl LoanManagerContract {
     // --------------------------------------------------------
 
     /// Initialise the contract with an administrator.
+    ///
+    /// Called once by the deployer immediately after deployment. Panics with
+    /// `"already initialized"` if the contract has an admin already set.
     pub fn init(env: Env, admin: Address) {
         admin.require_auth();
         if storage::get_admin(&env).is_some() {
@@ -183,6 +196,9 @@ impl LoanManagerContract {
     }
 
     /// Configure the oracle failover chain (primary first, then secondary).
+    ///
+    /// Passing `None` for either slot removes that oracle from the chain.
+    /// Admin-only.
     pub fn set_oracles(
         env: Env,
         admin: Address,
@@ -208,6 +224,9 @@ impl LoanManagerContract {
     }
 
     /// Configure the single lending market (collateral/debt pair).
+    ///
+    /// `liq_threshold_bps` must be in `1..=MAX_LIQ_THRESHOLD_BPS` and the two
+    /// token addresses must differ. Admin-only.
     pub fn set_market(
         env: Env,
         admin: Address,
@@ -233,8 +252,11 @@ impl LoanManagerContract {
             .publish((Symbol::new(&env, "market_set"),), market);
     }
 
-    /// Tune liquidation incentives. All bps values are validated and the
-    /// penalty cap is always enforced downstream regardless of inputs.
+    /// Tune liquidation incentives.
+    ///
+    /// All bps values are validated against `MAX_CONFIGURABLE_BONUS_BPS` and
+    /// `base_bonus_bps` must not exceed `max_bonus_bps`. The penalty cap is
+    /// always enforced downstream regardless of inputs. Admin-only.
     pub fn set_liq_params(
         env: Env,
         admin: Address,
@@ -264,6 +286,8 @@ impl LoanManagerContract {
     }
 
     /// Set the borrow interest rate in bps, capped at `MAX_INTEREST_RATE_BPS`.
+    ///
+    /// Admin-only.
     pub fn set_interest_rate(env: Env, admin: Address, rate_bps: u32) {
         admin.require_auth();
         assert_admin(&env, &admin);
@@ -279,6 +303,8 @@ impl LoanManagerContract {
     }
 
     /// Emergency circuit breaker: halt all state-changing operations.
+    ///
+    /// Admin-only. Pairs with [`Self::unpause`].
     pub fn pause(env: Env, admin: Address) {
         admin.require_auth();
         assert_admin(&env, &admin);
@@ -286,7 +312,9 @@ impl LoanManagerContract {
         env.events().publish((Symbol::new(&env, "paused"),), admin);
     }
 
-    /// Resume normal operation.
+    /// Resume normal operation after a [`Self::pause`].
+    ///
+    /// Admin-only.
     pub fn unpause(env: Env, admin: Address) {
         admin.require_auth();
         assert_admin(&env, &admin);
@@ -299,8 +327,10 @@ impl LoanManagerContract {
     // LIQUIDITY (DEBT-TOKEN DEPOSITORS)
     // --------------------------------------------------------
 
-    /// Supply debt-token liquidity to the pool. Earns nothing by itself;
-    /// exposed to pro-rata bad-debt socialization.
+    /// Supply debt-token liquidity to the pool.
+    ///
+    /// Earns nothing by itself; exposed to pro-rata bad-debt socialization.
+    /// Requires `depositor` authorization.
     pub fn deposit(env: Env, depositor: Address, amount: i128) {
         depositor.require_auth();
         require_not_paused(&env);
@@ -326,8 +356,10 @@ impl LoanManagerContract {
         );
     }
 
-    /// Withdraw previously supplied liquidity. Blocked beyond free pool
-    /// liquidity (`total_deposits - total_borrowed`).
+    /// Withdraw previously supplied liquidity.
+    ///
+    /// Blocked beyond free pool liquidity (`total_deposits - total_borrowed`).
+    /// Requires `depositor` authorization.
     pub fn withdraw(env: Env, depositor: Address, amount: i128) {
         depositor.require_auth();
         require_not_paused(&env);
@@ -364,6 +396,8 @@ impl LoanManagerContract {
     // --------------------------------------------------------
 
     /// Deposit collateral tokens backing future borrows.
+    ///
+    /// Requires `user` authorization.
     pub fn deposit_collateral(env: Env, user: Address, amount: i128) {
         user.require_auth();
         require_not_paused(&env);
@@ -381,8 +415,10 @@ impl LoanManagerContract {
             .publish((Symbol::new(&env, "collateral_added"),), (user, amount));
     }
 
-    /// Borrow debt-token units against posted collateral. Reverts when the
-    /// resulting health factor would drop below 1.
+    /// Borrow debt-token units against posted collateral.
+    ///
+    /// Reverts when the resulting health factor would drop below 1.
+    /// Requires `user` authorization.
     pub fn borrow(env: Env, user: Address, amount: i128) {
         user.require_auth();
         require_not_paused(&env);
@@ -419,6 +455,9 @@ impl LoanManagerContract {
     }
 
     /// Borrow with a fixed term; the loan falls due `duration_secs` from now.
+    ///
+    /// `duration_secs` must be in `1..=MAX_LOAN_DURATION_SECS`. Requires `user`
+    /// authorization (via the inner [`Self::borrow`] call).
     pub fn borrow_with_term(env: Env, user: Address, amount: i128, duration_secs: u64) {
         if duration_secs == 0 || duration_secs > MAX_LOAN_DURATION_SECS {
             panic!("invalid loan duration");
@@ -430,6 +469,8 @@ impl LoanManagerContract {
 
     /// Admin: after a fixed-term loan's due date passes with debt still
     /// outstanding, move all collateral to `treasury` and close the position.
+    ///
+    /// Returns the amount of collateral moved. Admin-only.
     pub fn seize_defaulted(env: Env, admin: Address, user: Address, treasury: Address) -> i128 {
         admin.require_auth();
         assert_admin(&env, &admin);
@@ -462,6 +503,8 @@ impl LoanManagerContract {
     }
 
     /// Repay borrowed units (capped at the outstanding debt).
+    ///
+    /// Requires `user` authorization.
     pub fn repay(env: Env, user: Address, amount: i128) {
         user.require_auth();
         require_not_paused(&env);
@@ -485,6 +528,9 @@ impl LoanManagerContract {
     }
 
     /// Withdraw collateral while keeping the position healthy.
+    ///
+    /// Panics if the withdrawal would push the health factor below 1.
+    /// Requires `user` authorization.
     pub fn withdraw_collateral(env: Env, user: Address, amount: i128) {
         user.require_auth();
         require_not_paused(&env);
@@ -529,10 +575,14 @@ impl LoanManagerContract {
     //   * `n > 0` → caller-specified repayment, always capped by the
     //     engine's safety rules.
 
-    /// Execute a liquidation against `borrower`'s position. Open to any
-    /// account (permissionless). Applies dynamic incentives within the
-    /// penalty cap and triggers bad-debt socialization when the seizure
-    /// drains all collateral with debt remaining.
+    /// Execute a liquidation against `borrower`'s position.
+    ///
+    /// Open to any account (permissionless) other than `borrower`. Applies
+    /// dynamic incentives within the penalty cap and triggers bad-debt
+    /// socialization when the seizure drains all collateral with debt
+    /// remaining. `repay_amount` follows the semantics documented in the
+    /// section header above (`FULL_REPAY_SENTINEL`, `0`, or a positive
+    /// caller-specified amount). Requires `liquidator` authorization.
     pub fn liquidate(
         env: Env,
         liquidator: Address,
@@ -692,7 +742,8 @@ impl LoanManagerContract {
         twap_price(&env, &asset, env.ledger().timestamp())
     }
 
-    /// Pool-level accounting snapshot.
+    /// Pool-level accounting snapshot: `(total_deposits, total_borrowed,
+    /// twap_fallback_count)`.
     pub fn get_pool_info(env: Env) -> (i128, i128, u32) {
         (
             get_total_deposits(&env),
@@ -716,15 +767,18 @@ impl LoanManagerContract {
         require_market(&env)
     }
 
-    /// Oracle chain configuration.
+    /// Oracle chain configuration: `Some((primary, secondary))` when a
+    /// primary oracle is configured, `None` otherwise.
     pub fn get_oracles(env: Env) -> Option<(Address, Option<Address>)> {
         get_primary_oracle(&env).map(|p| (p, get_secondary_oracle(&env)))
     }
 
+    /// Current admin address, if the contract has been initialized.
     pub fn get_admin(env: Env) -> Option<Address> {
         storage::get_admin(&env)
     }
 
+    /// Whether the contract is currently paused.
     pub fn is_paused_view(env: Env) -> bool {
         is_paused(&env)
     }
