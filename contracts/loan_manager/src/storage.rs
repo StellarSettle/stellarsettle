@@ -60,6 +60,7 @@ pub struct TwapState {
 }
 
 impl TwapState {
+    /// Construct an empty TWAP state for a fresh asset.
     pub fn empty(env: &Env) -> TwapState {
         TwapState {
             last_ts: 0,
@@ -100,6 +101,7 @@ impl Default for LiqParams {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceResolution {
+    /// Resolved USD price, scaled by [`crate::constants::PRICE_SCALE`].
     pub price: i128,
     /// "primary", "secondary" or "twap".
     pub source: soroban_sdk::Symbol,
@@ -109,12 +111,18 @@ pub struct PriceResolution {
 // STORAGE KEYS
 // ============================================================
 
+/// Top-level persistent storage keys used by the loan manager.
 #[contracttype]
 pub enum DataKey {
+    /// Contract administrator address.
     Admin,
+    /// Global pause flag.
     Paused,
+    /// Market configuration (collateral/debt pair).
     Market,
+    /// Primary oracle address.
     PrimaryOracle,
+    /// Secondary (fallback) oracle address.
     SecondaryOracle,
     /// Per-user lending position.
     Position(Address),
@@ -171,58 +179,72 @@ pub fn remove(env: &Env, key: DataKey) {
 // TYPED ACCESSORS
 // ============================================================
 
+/// Load the admin address, if set.
 pub fn get_admin(env: &Env) -> Option<Address> {
     get_opt(env, &DataKey::Admin)
 }
 
+/// Load the admin address, panicking if the contract is uninitialized.
 pub fn require_admin(env: &Env) -> Address {
     get_admin(env).unwrap_or_else(|| panic!("admin not set"))
 }
 
+/// Whether the global pause flag is set.
 pub fn is_paused(env: &Env) -> bool {
     get_opt(env, &DataKey::Paused).unwrap_or(false)
 }
 
+/// Set or clear the global pause flag.
 pub fn set_paused(env: &Env, paused: bool) {
     set(env, DataKey::Paused, &paused);
 }
 
+/// Load the market configuration, if set.
 pub fn get_market(env: &Env) -> Option<Market> {
     get_opt(env, &DataKey::Market)
 }
 
+/// Load the market configuration, panicking if the market is uninitialized.
 pub fn require_market(env: &Env) -> Market {
     get_market(env).unwrap_or_else(|| panic!("market not initialized"))
 }
 
+/// Load the primary oracle address, if set.
 pub fn get_primary_oracle(env: &Env) -> Option<Address> {
     get_opt(env, &DataKey::PrimaryOracle)
 }
 
+/// Load the secondary oracle address, if set.
 pub fn get_secondary_oracle(env: &Env) -> Option<Address> {
     get_opt(env, &DataKey::SecondaryOracle)
 }
 
+/// Load the effective liquidation parameters (defaults when unset).
 pub fn get_liq_params(env: &Env) -> LiqParams {
     get_opt(env, &DataKey::LiqParams).unwrap_or_default()
 }
 
+/// Load a user's position (zeroes when never written).
 pub fn get_position(env: &Env, user: &Address) -> Position {
     get_opt(env, &DataKey::Position(user.clone())).unwrap_or_default()
 }
 
+/// Persist a user's position.
 pub fn save_position(env: &Env, user: &Address, pos: &Position) {
     set(env, DataKey::Position(user.clone()), pos);
 }
 
+/// Load a depositor's recorded balance (0 when never written).
 pub fn get_depositor_balance(env: &Env, depositor: &Address) -> i128 {
     get_opt(env, &DataKey::DepositorBalance(depositor.clone())).unwrap_or(0)
 }
 
+/// Load the ordered depositor registry (empty when unset).
 pub fn get_depositors(env: &Env) -> Vec<Address> {
     get_opt(env, &DataKey::Depositors).unwrap_or_else(|| vec![env])
 }
 
+/// Ensure `depositor` appears in the ordered depositor registry.
 pub fn register_depositor(env: &Env, depositor: &Address) {
     let mut list = get_depositors(env);
     if !list.contains(depositor) {
@@ -231,18 +253,22 @@ pub fn register_depositor(env: &Env, depositor: &Address) {
     }
 }
 
+/// Total liquidity owed to depositors (debt token units).
 pub fn get_total_deposits(env: &Env) -> i128 {
     get_opt(env, &DataKey::TotalDeposits).unwrap_or(0)
 }
 
+/// Total outstanding borrower debt (debt token units).
 pub fn get_total_borrowed(env: &Env) -> i128 {
     get_opt(env, &DataKey::TotalBorrowed).unwrap_or(0)
 }
 
+/// Load the TWAP accumulator for `asset` (empty state when unset).
 pub fn get_twap_state(env: &Env, asset: &Address) -> TwapState {
     get_opt(env, &DataKey::Twap(asset.clone())).unwrap_or_else(|| TwapState::empty(env))
 }
 
+/// Increment and return the TWAP-fallback counter.
 pub fn bump_twap_fallback_count(env: &Env) -> u32 {
     let n: u32 = get_opt(env, &DataKey::TwapFallbackCount).unwrap_or(0);
     set(env, DataKey::TwapFallbackCount, &(n + 1));
