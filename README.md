@@ -3501,3 +3501,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 <!-- handsoff-issue-365 -->
 - #365: Add image optimisation for any static assets in the frontend
+
+<!-- handsoff-issue-366 -->
+- #366: Add a Content Security Policy header to the frontend dev server
