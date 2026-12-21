@@ -3498,3 +3498,9 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 - #256: Add contract test for the full happy-path lifecycle
 <!-- handsoff-issue-252 -->
 - #252: Add contract code coverage reporting to CI
+
+<!-- handsoff-issue-378 -->
+- #378: Add a FAQ section to the README
+
+<!-- handsoff-issue-379 -->
+- #379: Add inline Rust doc comments to all public contract functions
