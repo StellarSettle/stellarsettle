@@ -20,6 +20,9 @@ soroban-sdk = { workspace = true }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 proptest = "1"
 
+[lints]
+workspace = true
+
 [[test]]
 name = "stress_test"
 path = "tests/stress_test.rs"

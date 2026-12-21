@@ -1,3 +1,18 @@
+// Workspace lint policy (see root Cargo.toml `[workspace.lints]` and
+// clippy.toml). The `#![deny(...)]` block below is what turns the
+// workspace-level clippy lints into hard errors in this crate.
+//
+// `clippy::unwrap_used` is deliberately NOT denied here yet — this crate
+// uses `unwrap()` / `unwrap_or_else(|| panic!(...))` on Soroban `Option`
+// reads (storage.get, Vec::get) throughout its production code, and a
+// crate-wide deny would fail CI on main. The conversion is tracked as
+// issue #396; once it lands, add `#![deny(clippy::unwrap_used)]` here.
+#![deny(clippy::uninlined_format_args)]
+#![deny(clippy::manual_let_else)]
+#![deny(clippy::needless_collect)]
+#![deny(clippy::redundant_clone)]
+#![deny(clippy::unnecessary_to_owned)]
+
 #![no_std]
 
 use soroban_sdk::{

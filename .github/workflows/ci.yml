@@ -114,3 +114,36 @@ jobs:
       - name: Check bundle size budget
         working-directory: frontend
         run: npm run size
+
+
+  clippy:
+    name: Clippy (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v7.0.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install Rust
+        # dtolnay/rust-toolchain stable
+        uses: dtolnay/rust-toolchain@f7ccc83f9ed5e67fe8b5998b3e3f9e0b2f7b3f3b
+        with:
+          components: clippy
+
+      - name: Cache cargo registry
+        # actions/cache v6.0.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            target
+          key: ${{ runner.os }}-cargo-clippy-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-clippy-
+
+      - name: Run clippy across the workspace
+        # `-D warnings` turns any remaining warning into an error, so the job
+        # fails on a lint violation. Workspace-level clippy lints (deny) come
+        # from Cargo.toml `[workspace.lints]`; the disallowed-* lists in
+        # clippy.toml are also enforced by this command.
+        run: cargo clippy --workspace --all-targets -- -D warnings
