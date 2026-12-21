@@ -3504,3 +3504,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 <!-- handsoff-issue-370 -->
 - #370: Add performance benchmark for the backend shipment list endpoint
+
+<!-- handsoff-issue-371 -->
+- #371: Add a contract security test: attempt to drain escrow without milestones
