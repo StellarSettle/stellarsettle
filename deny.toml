@@ -1,3 +1,10 @@
+# cargo-deny configuration for StellarSettle.
+#
+# Run locally with:
+#   cargo deny check
+#
+# Docs: https://embarkstudios.github.io/cargo-deny/
+
 [advisories]
 # Fail on any vulnerability that has not been explicitly ignored below.
 vulnerability = "deny"
@@ -9,11 +16,86 @@ notice = "warn"
 ignore = []
 
 [licenses]
-# Only MIT and Apache-2.0 are permitted.
-allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception"]
-deny = []
+# StellarSettle is MIT-licensed (see LICENSE / README "License: MIT").
+# The allow-list below covers permissive licenses that are compatible with
+# MIT and common across the Rust / Soroban ecosystem. Copyleft licenses are
+# denied outright so a dependency cannot silently relicense the product.
+#
+# Policy:
+#   - Permissive only. Anything not listed below is rejected by default
+#     (unlicensed = "deny", copyleft = "deny").
+#   - If you need a new license, add it here with a one-line justification
+#     and mention it in the PR description.
+allow = [
+    # Permissive / MIT-compatible
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "CC0-1.0",
+    "0BSD",
+    # Weak copyleft that is safe as a dependency (file-level, not viral)
+    "MPL-2.0",
+    # Unicode data tables (used by idna/url and friends)
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+]
+
+# Explicitly denied licenses. These are copyleft or otherwise incompatible
+# with shipping StellarSettle under MIT, or are ambiguous/uncommon enough
+# that they should be reviewed case-by-case.
+#
+# Rationale:
+#   - GPL-2.0 / GPL-3.0 / LGPL-* / AGPL-3.0: strong/network copyleft would
+#     force the combined work to be distributed under the same license,
+#     which conflicts with MIT.
+#   - SSPL-1.0: not an OSI-approved open-source license; incompatible with
+#     commercial use.
+#   - Commons-Clause / BUSL-1.1: time-delayed or field-of-use restrictions
+#     that break the MIT guarantee.
+#   - EUPL-*: copyleft; same reasoning as GPL.
+#   - OSL-*: copyleft; same reasoning as GPL.
+deny = [
+    "GPL-2.0",
+    "GPL-2.0-only",
+    "GPL-2.0-or-later",
+    "GPL-3.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "LGPL-2.0",
+    "LGPL-2.0-only",
+    "LGPL-2.0-or-later",
+    "LGPL-2.1",
+    "LGPL-2.1-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "AGPL-3.0",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "SSPL-1.0",
+    "EUPL-1.1",
+    "EUPL-1.2",
+    "OSL-3.0",
+    "BUSL-1.1",
+]
+
 unlicensed = "deny"
 copyleft = "deny"
+
+# Confidence threshold for matching license text. Default is fine; raise if
+# you hit spurious matches.
+confidence-threshold = 0.8
+
+# Allow the workspace itself to declare its own license without listing it.
+[licenses.private]
+ignore = true
 
 [bans]
 # Deny duplicate versions of the same crate.

@@ -1,4 +1,4 @@
-.PHONY: help test lint fmt dev clean build reset-local
+.PHONY: help test lint fmt dev clean build reset-local check-env
 
 # Default target
 help:
@@ -8,6 +8,7 @@ help:
 	@echo "Usage: make <target>"
 	@echo ""
 	@echo "Targets:"
+	@echo "  check-env  Validate developer environment (Rust, Node, stellar, Docker)"
 	@echo "  test       Run tests for all packages (contracts, backend, frontend)"
 	@echo "  lint       Run linters for all packages"
 	@echo "  fmt        Format code in all packages (Rust, TypeScript)"
@@ -35,6 +36,14 @@ help:
 	@echo "  dev-backend        Start backend dev server"
 	@echo "  dev-frontend       Start frontend dev server"
 	@echo ""
+
+# =============================================================================
+# Environment Check
+# =============================================================================
+
+check-env:
+	@echo "Checking developer environment..."
+	@bash scripts/check-env.sh
 
 # =============================================================================
 # Test Targets

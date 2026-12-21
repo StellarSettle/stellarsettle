@@ -127,6 +127,14 @@ make lint-frontend    # eslint
 
 Pre-commit hooks automatically run linters and formatters before each commit, catching issues early.
 
+### Pre-push hook (contract tests)
+
+In addition to the per-commit hooks above, the repo runs a **pre-push** hook
+that executes the full Rust contract test suite before every `git push`:
+
+```bash
+cargo test --workspace --manifest-path Cargo.toml
+
 ### Installation
 
 1. **Install pre-commit framework:**
