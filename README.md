@@ -3504,3 +3504,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 <!-- handsoff-issue-366 -->
 - #366: Add a Content Security Policy header to the frontend dev server
+
+<!-- handsoff-issue-367 -->
+- #367: Add a CI job that blocks PRs if test coverage drops
