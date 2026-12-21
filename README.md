@@ -3498,3 +3498,12 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 - #256: Add contract test for the full happy-path lifecycle
 <!-- handsoff-issue-252 -->
 - #252: Add contract code coverage reporting to CI
+
+<!-- handsoff-issue-365 -->
+- #365: Add image optimisation for any static assets in the frontend
+
+<!-- handsoff-issue-366 -->
+- #366: Add a Content Security Policy header to the frontend dev server
+
+<!-- handsoff-issue-367 -->
+- #367: Add a CI job that blocks PRs if test coverage drops
