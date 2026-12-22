@@ -101,6 +101,16 @@ const app = Fastify({
   genReqId: (request) => request.headers["x-request-id"]?.toString() || randomUUID(),
 });
 registerSchemaValidation(app);
+// #396: strict security headers on every API response (including errors).
+// CSP is only set when not already present so swagger-ui's own CSP on /api/docs is preserved.
+app.addHook("onSend", async (_request, reply, payload) => {
+  if (!reply.getHeader("content-security-policy")) {
+    reply.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+  }
+  reply.header("x-content-type-options", "nosniff");
+  reply.header("x-frame-options", "DENY");
+  return payload;
+});
 const streams = new Set<(event: EscalationEvent) => void>();
 // Tracks the raw ServerResponse of every live SSE connection so onClose can drain them.
 const sseResponses = new Set<ServerResponse>();

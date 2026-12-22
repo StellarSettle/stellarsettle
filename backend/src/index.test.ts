@@ -311,3 +311,33 @@ describe("shipment completed and cancelled event decoders and handlers", () => {
     ]);
   });
 });
+
+describe("API security headers", () => {
+  const expectedCsp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+  function assertSecurityHeaders(headers: Record<string, unknown>) {
+    assert.equal(headers["content-security-policy"], expectedCsp);
+    assert.equal(headers["x-content-type-options"], "nosniff");
+    assert.equal(headers["x-frame-options"], "DENY");
+  }
+
+  it("includes strict security headers on successful API responses", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/api/events",
+    });
+
+    assert.equal(response.statusCode, 200);
+    assertSecurityHeaders(response.headers);
+  });
+
+  it("includes security headers on error responses", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/api/does-not-exist",
+    });
+
+    assert.equal(response.statusCode, 404);
+    assertSecurityHeaders(response.headers);
+  });
+});
