@@ -1,0 +1,18 @@
+# Ownership model for StellarSettle (see CONTRIBUTING.md).
+# Code owners are automatically requested for review on PRs that touch these paths.
+
+# Default owners for anything not matched below
+* @StellarSettle/stellarsettle-maintainers
+
+# Soroban contract sources and generated bindings require contracts owners
+/contracts/ @StellarSettle/contracts-owners
+/bindings/ @StellarSettle/contracts-owners
+
+# Backend service
+/backend/ @StellarSettle/backend-owners
+
+# Frontend app
+/frontend/ @StellarSettle/frontend-owners
+
+# CI workflows and repository configuration
+/.github/ @StellarSettle/stellarsettle-maintainers

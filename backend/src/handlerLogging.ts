@@ -7,7 +7,7 @@ export function logHandlerStart(
   handler: string,
   fields: DomainFields = {},
 ): void {
-  request.log.info({ handler, ...fields }, "Handler started");
+  request.log.info({ handler, requestId: request.id, ...fields }, "Handler started");
 }
 
 export function logHandlerError(
@@ -16,7 +16,7 @@ export function logHandlerError(
   error: unknown,
   fields: DomainFields = {},
 ): void {
-  request.log.error({ handler, err: error, ...fields }, "Handler failed");
+  request.log.error({ handler, requestId: request.id, err: error, ...fields }, "Handler failed");
 }
 
 export function logHandlerSuccess(
@@ -24,7 +24,7 @@ export function logHandlerSuccess(
   handler: string,
   fields: DomainFields = {},
 ): void {
-  request.log.info({ handler, ...fields }, "Handler completed");
+  request.log.info({ handler, requestId: request.id, ...fields }, "Handler completed");
 }
 
 export async function withHandlerLogging<T>(

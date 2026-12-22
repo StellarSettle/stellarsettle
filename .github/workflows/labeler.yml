@@ -1,0 +1,24 @@
+name: PR Labeler
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    name: Label PR by changed paths
+    runs-on: ubuntu-latest
+
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Apply path-based labels
+        # actions/labeler v5.0.0
+        uses: actions/labeler@8558e7a743ff7338fdb3207d4b3a02d809c1f94b
+        with:
+          sync-labels: true
