@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
+import { sendError } from "./apiErrors.js";
 
 export function registerPublicShipments(app: FastifyInstance, database: DatabaseSync): void {
   app.get<{ Params: { id: string } }>("/v1/api/public/shipments/:id", {
@@ -10,7 +11,7 @@ export function registerPublicShipments(app: FastifyInstance, database: Database
     },
   }, async (request, reply) => {
     const row = database.prepare(`SELECT shipment_id AS shipmentId, status, milestone_count AS milestoneCount, updated_at AS updatedAt FROM shipment_state WHERE shipment_id = ?`).get(request.params.id) as { shipmentId: string; status: string; milestoneCount: number; updatedAt: string } | undefined;
-    if (!row) return reply.code(404).send({ error: "shipment_not_found" });
+    if (!row) return sendError(reply, 404, "shipment_not_found");
     return row;
   });
 }

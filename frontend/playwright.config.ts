@@ -3,6 +3,11 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${PORT}`;
 
+/** Backend API base URL stubbed by the browser routes in the e2e specs. */
+export const E2E_BACKEND_URL = process.env.E2E_BACKEND_URL ?? "http://127.0.0.1:8787";
+/** Soroban RPC endpoint stubbed by the browser routes in the e2e specs. */
+export const E2E_RPC_URL = process.env.E2E_RPC_URL ?? "https://soroban-testnet.stellar.org";
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,

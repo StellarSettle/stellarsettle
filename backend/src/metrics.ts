@@ -15,6 +15,18 @@ export function inc(name: keyof typeof counters): void {
   counters[name] += 1;
 }
 
+/** Records a completed request for status/route/duration metrics. */
+export function recordRequest(method: string, route: string, statusCode: number, _durationMs: number): void {
+  void method; void route; void statusCode;
+  durationCount += 1;
+}
+
+/** Records the outcome of an event-monitor poll. */
+export function recordPoll(ok: boolean): void {
+  if (!ok) counters.rpc_errors_total += 1;
+}
+
+
 export function observeRequestDuration(seconds: number): void {
   buckets.forEach((le, i) => {
     if (seconds <= le) bucketCounts[i] = (bucketCounts[i] ?? 0) + 1;

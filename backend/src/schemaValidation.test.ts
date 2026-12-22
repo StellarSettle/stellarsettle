@@ -13,7 +13,11 @@ test("returns 400 with schema error details for an invalid body", async () => {
     );
     const res = await app.inject({ method: "POST", url: "/x", payload: { a: 1 } });
     assert.equal(res.statusCode, 400);
-    assert.ok(res.json().details.length > 0);
+    const body = res.json() as { error: string; message: string; requestId: string; details: unknown[] };
+    assert.equal(body.error, "request_validation_failed");
+    assert.ok(body.message.length > 0);
+    assert.ok(body.requestId.length > 0);
+    assert.ok(body.details.length > 0);
     const ok = await app.inject({ method: "POST", url: "/x", payload: { a: "s" } });
     assert.equal(ok.statusCode, 200);
   });

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { sendError } from "./apiErrors.js";
 
 const querySchema = z.object({
   cursor: z.string().optional(),
@@ -35,7 +36,7 @@ export function registerShipmentPagination(app: FastifyInstance, database: Datab
     async (request, reply) => {
       const parsed = querySchema.safeParse(request.query);
       if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_pagination", details: parsed.error.flatten() });
+        return sendError(reply, 400, "invalid_pagination", "cursor and limit query parameters are invalid", parsed.error.flatten());
       }
       const offset = Math.max(0, Number(parsed.data.cursor ?? 0) || 0);
       const limit = parsed.data.limit;
