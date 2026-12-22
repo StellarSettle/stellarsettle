@@ -112,6 +112,8 @@ pub struct PriceResolution {
 #[contracttype]
 pub enum DataKey {
     Admin,
+    /// Pending admin transfer proposal (two-step acceptance pattern).
+    PendingAdmin,
     Paused,
     Market,
     PrimaryOracle,
@@ -247,4 +249,25 @@ pub fn bump_twap_fallback_count(env: &Env) -> u32 {
     let n: u32 = get_opt(env, &DataKey::TwapFallbackCount).unwrap_or(0);
     set(env, DataKey::TwapFallbackCount, &(n + 1));
     n + 1
+}
+
+// ============================================================
+// TWO-STEP ADMIN TRANSFER
+// ============================================================
+
+/// Store a pending admin transfer proposal. Callable only by the current admin.
+pub fn propose_admin_transfer(env: &Env, new_admin: &Address) {
+    let current = require_admin(env);
+    current.require_auth();
+    set(env, DataKey::PendingAdmin, new_admin);
+}
+
+/// Accept a pending admin transfer. Callable only by the proposed address.
+/// On acceptance the previous admin loses privileges and the proposal is cleared.
+pub fn accept_admin_transfer(env: &Env) {
+    let pending: Address = get_opt(env, &DataKey::PendingAdmin)
+        .unwrap_or_else(|| panic!("no pending admin transfer"));
+    pending.require_auth();
+    set(env, DataKey::Admin, &pending);
+    remove(env, DataKey::PendingAdmin);
 }
