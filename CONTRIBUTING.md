@@ -12,6 +12,7 @@ Thank you for your interest in contributing to StellarSettle! This guide covers 
 - [Changelog](#changelog)
 - [Project Status](#project-status)
 - [Soroban Contract Feature Changes](#soroban-contract-feature-changes)
+- [Code Ownership](#code-ownership)
 - [Issue Labels & Triage](#issue-labels--triage)
 - [Troubleshooting](#troubleshooting)
 
@@ -375,6 +376,28 @@ checks do not enforce.
   restricted; emitted events do not expose secrets.
 - [ ] Tests cover unauthorized callers, invalid inputs, boundary values, and
   relevant failure or adversarial cases.
+
+---
+
+## Code Ownership
+
+Reviewer assignment on pull requests is automated through `.github/CODEOWNERS`.
+
+### Ownership Model
+
+| Path | Owners | Responsibility |
+| --- | --- | --- |
+| `/contracts/`, `/bindings/` | `@StellarSettle/contracts-owners` | Soroban smart contracts, on-chain state, generated bindings |
+| `/backend/` | `@StellarSettle/backend-owners` | Backend API, database, Stellar RPC integration |
+| `/frontend/` | `@StellarSettle/frontend-owners` | Web UI, wallet integration, components |
+| `/.github/`, repo root files | `@StellarSettle/stellarsettle-maintainers` | CI workflows, repository configuration, fallback for unmatched paths |
+
+Rules:
+
+- Any PR that changes files under `contracts/` or `bindings/` requires approval from at least one contracts owner before merge. GitHub enforces this automatically through the CODEOWNERS-based review requirement on protected branches.
+- Paths not matched by a more specific rule fall back to the maintainers team.
+- Team memberships and the CODEOWNERS file must be kept in sync; ownership changes should go through a PR that references this table.
+- PRs are additionally auto-labelled by path (`contracts`, `backend`, `frontend`, `ci`) via `.github/labeler.yml` to aid triage (see [Issue Labels & Triage](#issue-labels--triage)).
 
 ---
 

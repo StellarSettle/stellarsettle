@@ -6,7 +6,6 @@ import { registerSchemaValidation } from "./schemaValidation.js";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { FastifyRequest, FastifyReply } from "fastify";
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
@@ -25,6 +24,7 @@ import { registerStellarSignatureAuth } from "./stellarSignatureAuth.js";
 import { registerShipmentPagination } from "./shipmentsPagination.js";
 import { registerPublicShipments } from "./publicShipments.js";
 import { registerHealthz } from "./healthz.js";
+import { generateRequestId, registerRequestId } from "./requestId.js";
 import { globalAgent as httpAgent } from "node:http";
 import { globalAgent as httpsAgent } from "node:https";
 
@@ -98,7 +98,7 @@ export type EscalationEvent = {
 const app = Fastify({
   logger: true,
   requestIdHeader: "x-request-id",
-  genReqId: (request) => request.headers["x-request-id"]?.toString() || randomUUID(),
+  genReqId: generateRequestId,
 });
 registerSchemaValidation(app);
 const streams = new Set<(event: EscalationEvent) => void>();
@@ -167,9 +167,9 @@ registerShipmentPagination(app, database);
 registerPublicShipments(app, database);
 registerHealthz(app, () => rpcHealthy);
 
-app.addHook("onRequest", async (request, reply) => {
-  reply.header("x-request-id", request.id);
-});
+// Issue #335: attach X-Request-Id to every response and bind it as a
+// structured `requestId` field on the request-scoped logger.
+registerRequestId(app);
 
 app.addHook("onResponse", async (request, reply) => {
   recordRequest(request.method, request.routeOptions.url ?? "unmatched", reply.statusCode, reply.elapsedTime);
