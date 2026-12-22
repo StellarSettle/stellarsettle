@@ -25,6 +25,7 @@ import { registerStellarSignatureAuth } from "./stellarSignatureAuth.js";
 import { registerShipmentPagination } from "./shipmentsPagination.js";
 import { registerPublicShipments } from "./publicShipments.js";
 import { registerHealthz } from "./healthz.js";
+import { initTracing, instrumentSorobanRpc, registerFastifyTracing, withSpan } from "./tracing.js";
 import { globalAgent as httpAgent } from "node:http";
 import { globalAgent as httpsAgent } from "node:https";
 
@@ -71,6 +72,7 @@ const envSchema = z.object({
 });
 
 const config = envSchema.parse(process.env);
+const tracing = initTracing();
 const databasePath = config.DATABASE_PATH === ":memory:" ? ":memory:" : resolve(config.DATABASE_PATH);
 if (databasePath !== ":memory:") {
   mkdirSync(dirname(databasePath), { recursive: true });
@@ -100,6 +102,7 @@ const app = Fastify({
   requestIdHeader: "x-request-id",
   genReqId: (request) => request.headers["x-request-id"]?.toString() || randomUUID(),
 });
+registerFastifyTracing(app);
 registerSchemaValidation(app);
 const streams = new Set<(event: EscalationEvent) => void>();
 // Tracks the raw ServerResponse of every live SSE connection so onClose can drain them.
@@ -108,7 +111,10 @@ const sseResponses = new Set<ServerResponse>();
 const rpcMaxSockets = Number(process.env.RPC_MAX_SOCKETS ?? 10);
 httpAgent.maxSockets = rpcMaxSockets;
 httpsAgent.maxSockets = rpcMaxSockets;
-const rpcServer = new rpc.Server(config.STELLAR_RPC_URL);
+const rpcServer = instrumentSorobanRpc(new rpc.Server(config.STELLAR_RPC_URL), {
+  rpcUrl: config.STELLAR_RPC_URL,
+  network: config.STELLAR_NETWORK,
+});
 const contractCache = new ContractCache(config.CONTRACT_CACHE_TTL_MS, app.log);
 const checkpointStore = createCheckpointStore(database, config.STELLAR_NETWORK, config.STELLAR_CONTRACT_ID);
 const rpcCursorStore = createRpcCursorStore(resolve(dirname(databasePath), "soroban-rpc-cursor.json"));
@@ -639,7 +645,10 @@ async function scanEvents(): Promise<void> {
   if (pollRunning || !config.STELLAR_CONTRACT_ID) return;
   pollRunning = true;
   try {
-  await monitor.scan();
+    await withSpan("event_monitor.scan", {
+      "stellar.network": config.STELLAR_NETWORK,
+      "stellar.contract_id": config.STELLAR_CONTRACT_ID,
+    }, () => monitor.scan());
     rpcHealthy = true;
     for (const event of response.events) {
       const payload = decodeScVal(event.value) as Record<string, unknown>;
@@ -693,6 +702,7 @@ app.addHook("onClose", async () => {
   sseResponses.clear();
   streams.clear();
   database.close();
+  await tracing.shutdown();
 });
 
 // Trigger Fastify's close lifecycle (runs onClose hooks) on SIGTERM and SIGINT.

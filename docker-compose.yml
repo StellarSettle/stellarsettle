@@ -1,4 +1,13 @@
 services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+
   backend:
     build:
       context: ./backend
@@ -14,6 +23,13 @@ services:
       STELLAR_CONTRACT_ID: "${STELLAR_CONTRACT_ID:-}"
       POLL_INTERVAL_MS: "${POLL_INTERVAL_MS:-5000}"
       METADATA_API_KEY: "${METADATA_API_KEY:-}"
+      # Export OpenTelemetry traces to the local Jaeger collector by default.
+      OTEL_TRACING_ENABLED: "${OTEL_TRACING_ENABLED:-true}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-stellarsettle-backend}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}"
+      OTEL_EXPORTER_OTLP_HEADERS: "${OTEL_EXPORTER_OTLP_HEADERS:-}"
+    depends_on:
+      - jaeger
     volumes:
       - sqlite_data:/app/data
     ports:
