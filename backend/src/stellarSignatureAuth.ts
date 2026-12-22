@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { Keypair } from "@stellar/stellar-sdk";
+import { sendError } from "./apiErrors.js";
 
 export type StellarAuthOptions = {
   enabled: boolean;
@@ -11,7 +12,7 @@ export function verifyStellarChallenge(request: FastifyRequest, reply: FastifyRe
   const challenge = String(request.headers["x-stellar-challenge"] ?? "").trim();
 
   if (!address || !signature || !challenge) {
-    reply.code(401).send({ error: "stellar_auth_required" });
+    sendError(reply, 401, "stellar_auth_required");
     return false;
   }
 
@@ -22,12 +23,12 @@ export function verifyStellarChallenge(request: FastifyRequest, reply: FastifyRe
       Buffer.from(signature, "base64"),
     );
     if (!valid) {
-      reply.code(401).send({ error: "stellar_auth_invalid" });
+      sendError(reply, 401, "stellar_auth_invalid");
       return false;
     }
     return true;
   } catch {
-    reply.code(401).send({ error: "stellar_auth_invalid" });
+    sendError(reply, 401, "stellar_auth_invalid");
     return false;
   }
 }

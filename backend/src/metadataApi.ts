@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { sendError } from "./apiErrors.js";
 import { logHandlerError, logHandlerStart, logHandlerSuccess } from "./handlerLogging.ts";
 
 const keySchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -10,6 +11,40 @@ const createBodySchema = z.object({
 });
 const patchBodySchema = z.object({ value: z.string().max(4000) });
 
+/** Shared route-parameter schema for `/v1/api/metadata/:shipmentId/:key`. */
+export const metadataKeyParamSchema = z.object({
+  shipmentId: z.string().min(1),
+  key: keySchema,
+});
+
+/** Shared request-body schema for metadata writes. */
+export const metadataBodySchema = patchBodySchema;
+
+/** Validates params; sends a documented 400 and returns undefined on failure. */
+export function validateParams<T>(
+  schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false; error: z.ZodError } },
+  params: unknown,
+  reply: FastifyReply,
+): T | undefined {
+  const parsed = schema.safeParse(params);
+  if (parsed.success) return parsed.data;
+  sendError(reply, 400, "invalid_parameters", "route parameters failed validation", parsed.error.flatten());
+  return undefined;
+}
+
+/** Validates a JSON body; sends a documented 400 and returns undefined on failure. */
+export function validateBody<T>(
+  schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false; error: z.ZodError } },
+  body: unknown,
+  reply: FastifyReply,
+): T | undefined {
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  sendError(reply, 400, "invalid_body", "request body failed validation", parsed.error.flatten());
+  return undefined;
+}
+
+
 export function registerMetadataApi(
   app: FastifyInstance,
   database: DatabaseSync,
@@ -17,7 +52,7 @@ export function registerMetadataApi(
 ): void {
   const requireWriteAuth = (request: FastifyRequest, reply: FastifyReply): boolean => {
     if (!options.apiKey || request.headers["x-api-key"] === options.apiKey) return true;
-    reply.code(401).send({ error: "metadata_write_unauthorized" });
+    sendError(reply, 401, "metadata_write_unauthorized");
     return false;
   };
 
@@ -37,7 +72,7 @@ export function registerMetadataApi(
     const parsed = createBodySchema.safeParse(request.body);
     if (!parsed.success) {
       logHandlerError(request, "metadata.create", parsed.error);
-      return reply.code(400).send({ error: "invalid_body" });
+      return sendError(reply, 400, "invalid_body");
     }
     const { shipmentId, metadata } = parsed.data;
     const insert = database.prepare(
@@ -49,7 +84,7 @@ export function registerMetadataApi(
     for (const [key, value] of Object.entries(metadata)) {
       if (!keySchema.safeParse(key).success) {
         logHandlerError(request, "metadata.create", new Error("invalid key"), { shipment_id: shipmentId });
-        return reply.code(400).send({ error: "invalid_metadata_key", key });
+        return sendError(reply, 400, "invalid_metadata_key", "metadata key must match ^[a-zA-Z0-9_-]{1,64}$", { key });
       }
       insert.run(shipmentId, key, value);
     }
@@ -71,7 +106,7 @@ export function registerMetadataApi(
     logHandlerStart(request, "metadata.get", { shipment_id: shipmentId });
     if (!shipmentExists(shipmentId)) {
       logHandlerError(request, "metadata.get", new Error("not_found"), { shipment_id: shipmentId });
-      return reply.code(404).send({ error: "shipment_not_found" });
+      return sendError(reply, 404, "shipment_not_found");
     }
     const rows = database
       .prepare(
@@ -94,16 +129,16 @@ export function registerMetadataApi(
       }
       if (!keySchema.safeParse(key).success) {
         logHandlerError(request, "metadata.patch", new Error("invalid key"), { shipment_id: shipmentId });
-        return reply.code(400).send({ error: "invalid_metadata_key" });
+        return sendError(reply, 400, "invalid_metadata_key");
       }
       if (!shipmentExists(shipmentId)) {
         logHandlerError(request, "metadata.patch", new Error("not_found"), { shipment_id: shipmentId });
-        return reply.code(404).send({ error: "shipment_not_found" });
+        return sendError(reply, 404, "shipment_not_found");
       }
       const parsed = patchBodySchema.safeParse(request.body);
       if (!parsed.success) {
         logHandlerError(request, "metadata.patch", parsed.error, { shipment_id: shipmentId });
-        return reply.code(400).send({ error: "invalid_body" });
+        return sendError(reply, 400, "invalid_body");
       }
       database
         .prepare(

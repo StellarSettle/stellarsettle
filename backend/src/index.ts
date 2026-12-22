@@ -2,9 +2,15 @@ import "dotenv/config";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
-import { registerSchemaValidation } from "./schemaValidation.js";
 import swaggerUi from "@fastify/swagger-ui";
-import Fastify, { FastifyRequest, FastifyReply } from "fastify";
+import { registerErrorResponses, sendError } from "./apiErrors.js";
+import { metadataBodySchema, metadataKeyParamSchema, validateBody, validateParams } from "./metadataApi.js";
+import { registerSchemaValidation } from "./schemaValidation.js";
+import { envSchema, loadConfig } from "./envValidation.js";
+import { initApiKeys, findApiKey, recordMetadataWrite } from "./apiKeys.js";
+import { createRpcCursorStore } from "./sorobanRpcCursor.js";
+import { inc, observeRequestDuration, recordPoll, recordRequest, renderMetrics } from "./metrics.js";
+import Fastify from "fastify";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -12,13 +18,10 @@ import type { ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scValToNative, rpc, xdr } from "@stellar/stellar-sdk";
-import { z } from "zod";
 import { EventMonitor } from "./eventMonitor.js";
 import { createCheckpointStore } from "./scanCheckpoint.js";
 import { migrateDatabase } from "./migrate.js";
-import { monitorConfig } from "./monitorConfig.js";
-import { isAllowedWebOrigin, webOriginsSchema } from "./webOrigins.js";
-import { inc, observeRequestDuration, renderMetrics } from "./metrics.js";
+import { isAllowedWebOrigin } from "./webOrigins.js";
 import { ContractCache } from "./contractCache.js";
 import { registerWalletMutationRateLimit } from "./walletRateLimit.js";
 import { registerStellarSignatureAuth } from "./stellarSignatureAuth.js";
@@ -49,28 +52,14 @@ async function readContract<T = unknown>(method: string, args: Record<string, un
 }
 
 // ---------------------------------------------------------------------------
-// Environment schema
+// Environment schema (issue #345): validation lives in envValidation.ts and
+// fails fast at startup, listing every missing or invalid variable.
 // ---------------------------------------------------------------------------
 
-const envSchema = z.object({
-  HOST: z.string().default("127.0.0.1"),
-  PORT: z.coerce.number().int().positive().default(8787),
-  STELLAR_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
-  STELLAR_RPC_URL: z.string().url().default("https://soroban-testnet.stellar.org"),
-  STELLAR_CONTRACT_ID: z.string().default(""),
-  ...monitorConfig.shape,
-  POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(5000),
-  DATABASE_PATH: z.string().default("./data/stellarsettle.sqlite"),
-  METADATA_API_KEY: z.string().default(""),
-  WEB_ORIGIN: webOriginsSchema,
-  // Issue #65: rate-limit env vars
-  RATE_LIMIT_READ_MAX: z.coerce.number().int().positive().default(100),
-  RATE_LIMIT_WRITE_MAX: z.coerce.number().int().positive().default(30),
-  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
-  CONTRACT_CACHE_TTL_MS: z.coerce.number().int().nonnegative().default(5_000),
-});
+const config = loadConfig(process.env);
 
-const config = envSchema.parse(process.env);
+export { envSchema };
+
 const databasePath = config.DATABASE_PATH === ":memory:" ? ":memory:" : resolve(config.DATABASE_PATH);
 if (databasePath !== ":memory:") {
   mkdirSync(dirname(databasePath), { recursive: true });
@@ -101,6 +90,9 @@ const app = Fastify({
   genReqId: (request) => request.headers["x-request-id"]?.toString() || randomUUID(),
 });
 registerSchemaValidation(app);
+// Issue #342: document the shared { error, message, requestId } error body
+// for every route's 400/401/404/429/500/503 responses in the OpenAPI spec.
+registerErrorResponses(app);
 const streams = new Set<(event: EscalationEvent) => void>();
 // Tracks the raw ServerResponse of every live SSE connection so onClose can drain them.
 const sseResponses = new Set<ServerResponse>();
@@ -199,7 +191,7 @@ app.get("/v1/api/health", async () => ({
 // #52: GET /api/shipments/:id/fees endpoint (must come before /api/shipments to avoid route collision)
 app.get<{ Params: { shipmentId: string } }>("/v1/api/shipments/:shipmentId/fees", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
 
   const { shipmentId } = request.params;
@@ -220,7 +212,7 @@ app.get<{ Params: { shipmentId: string } }>("/v1/api/shipments/:shipmentId/fees"
     };
   } catch (error) {
     app.log.error({ err: error }, "Failed to fetch shipment fees");
-    return reply.code(500).send({ error: "fees_query_failed" });
+    return sendError(reply, 500, "fees_query_failed");
   }
 });
 
@@ -229,21 +221,21 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
   "/v1/api/shipments",
   async (request, reply) => {
     if (!config.STELLAR_CONTRACT_ID) {
-      return reply.code(503).send({ error: "contract_not_configured" });
+      return sendError(reply, 503, "contract_not_configured");
     }
 
     const { role, address, cursor, limit, tag } = request.query;
     
     if (!role) {
-      return reply.code(400).send({ error: "role parameter is required (supplier|buyer|arbiter|logistics|jurisdiction)" });
+      return sendError(reply, 400, "role_required", "role parameter is required (supplier|buyer|arbiter|logistics|jurisdiction)");
     }
 
     if (role !== "jurisdiction" && !address) {
-      return reply.code(400).send({ error: "address parameter is required for this role" });
+      return sendError(reply, 400, "address_required", "address parameter is required for this role");
     }
 
     if (role === "jurisdiction" && !tag) {
-      return reply.code(400).send({ error: "tag parameter is required for jurisdiction role" });
+      return sendError(reply, 400, "tag_required", "tag parameter is required for jurisdiction role");
     }
 
     const pageSize = Math.min(100, Math.max(1, Number(limit ?? 50) || 50));
@@ -276,10 +268,10 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
         };
       }
 
-      return reply.code(400).send({ error: "invalid_parameters" });
+      return sendError(reply, 400, "invalid_parameters");
     } catch (error) {
       app.log.error({ err: error }, "Failed to fetch shipments");
-      return reply.code(500).send({ error: "shipment_query_failed" });
+      return sendError(reply, 500, "shipment_query_failed");
     }
   }
 );
@@ -309,7 +301,7 @@ app.get<{ Querystring: { after?: string; limit?: string } }>("/v1/api/loan-event
 
 app.get<{ Querystring: { after?: string; limit?: string } }>("/v1/api/shipments", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
 
   try {
@@ -325,10 +317,28 @@ app.get<{ Querystring: { after?: string; limit?: string } }>("/v1/api/shipments"
     };
   } catch (error) {
     request.log.error({ err: error }, "Failed to query shipments");
-    return reply.code(503).send({ error: "contract_query_failed" });
+    return sendError(reply, 503, "contract_query_failed");
   }
 });
 
+await app.register(swagger, {
+  openapi: {
+    info: { title: "StellarSettle backend API", version: "1.0.0" },
+    components: {
+      schemas: {
+        Error: {
+          type: "object",
+          required: ["error", "message", "requestId"],
+          properties: {
+            error: { type: "string", description: "Stable machine-readable error code." },
+            message: { type: "string", description: "Human-readable description of the failure." },
+            requestId: { type: "string", description: "Request id, also sent as the x-request-id header." },
+          },
+        },
+      },
+    },
+  },
+});
 await app.register(swaggerUi, {
   routePrefix: "/api/docs",
   uiConfig: { docExpansion: "list", deepLinking: false },
@@ -339,26 +349,26 @@ await app.register(swaggerUi, {
 
 app.get<{ Params: { id: string } }>("/v1/api/shipments/:id/milestones", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
 
   try {
     const { id } = request.params;
     void id;
-    return reply.code(404).send({ error: "shipment_not_found" });
+    return sendError(reply, 404, "shipment_not_found");
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : String(error);
     if (errMsg.includes("shipment not found")) {
-      return reply.code(404).send({ error: "shipment_not_found" });
+      return sendError(reply, 404, "shipment_not_found");
     }
     request.log.error({ err: error }, "Failed to query milestones");
-    return reply.code(503).send({ error: "contract_query_failed" });
+    return sendError(reply, 503, "contract_query_failed");
   }
 });
 
 app.get<{ Params: { id: string } }>("/v1/api/shipments/:id/warranty", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
 
   try {
@@ -377,10 +387,10 @@ app.get<{ Params: { id: string } }>("/v1/api/shipments/:id/warranty", async (req
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : String(error);
     if (errMsg.includes("shipment not found")) {
-      return reply.code(404).send({ error: "shipment_not_found" });
+      return sendError(reply, 404, "shipment_not_found");
     }
     app.log.error({ err: error }, "Failed to query warranty");
-    return reply.code(503).send({ error: "contract_query_failed" });
+    return sendError(reply, 503, "contract_query_failed");
   }
 });
 
@@ -395,7 +405,7 @@ app.get<{ Querystring: { buyer?: string; address?: string } }>("/v1/api/standing
 app.get<{ Params: { address: string } }>("/v1/api/standing-orders/:address", async (request, reply) => {
   const buyer = request.params.address.trim();
   if (!buyer) {
-    return reply.code(400).send({ error: "invalid_buyer_address" });
+    return sendError(reply, 400, "invalid_buyer_address");
   }
   return [];
 });
@@ -447,7 +457,7 @@ app.put<{ Params: { shipmentId: string; key: string }; Body: { value?: unknown }
   async (request, reply) => {
     const apiKeyName = findApiKey(database, request.headers["x-api-key"]);
     if (!apiKeyName) {
-      return reply.code(401).send({ error: "metadata_write_unauthorized" });
+      return sendError(reply, 401, "metadata_write_unauthorized");
     }
     const params = validateParams(metadataKeyParamSchema, request.params, reply);
     if (!params) return;
@@ -473,7 +483,7 @@ app.get<{ Querystring: { types?: string } }>("/v1/api/stream", async (request, r
     const requested = rawTypes.split(",").map((t) => t.trim()).filter(Boolean);
     for (const t of requested) {
       if (!KNOWN_EVENT_TYPES.has(t)) {
-        return reply.code(400).send({ error: "unknown_event_type", type: t });
+        return sendError(reply, 400, "unknown_event_type", "unknown stream event type requested", { type: t });
       }
     }
     typeFilter = new Set(requested);
@@ -523,7 +533,7 @@ const TTL = { templates: 60_000, deadlines: 30_000, adminLog: 15_000 };
 // --- Issue #59: GET /api/templates ---
 app.get<{ Querystring: { owner?: string; nocache?: string } }>("/v1/api/templates", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
   const { owner, nocache } = request.query;
   const cacheKey = `templates:${owner ?? ""}`;
@@ -540,14 +550,14 @@ app.get<{ Querystring: { owner?: string; nocache?: string } }>("/v1/api/template
     return result;
   } catch (error) {
     app.log.error({ err: error }, "Failed to query milestone templates");
-    return reply.code(503).send({ error: "contract_query_failed" });
+    return sendError(reply, 503, "contract_query_failed");
   }
 });
 
 // --- Issue #60: GET /api/deadlines/upcoming ---
 app.get<{ Querystring: { withinLedgers?: string; nocache?: string } }>("/v1/api/deadlines/upcoming", async (request, reply) => {
   if (!config.STELLAR_CONTRACT_ID) {
-    return reply.code(503).send({ error: "contract_not_configured" });
+    return sendError(reply, 503, "contract_not_configured");
   }
   const withinLedgers = Math.max(1, Number(request.query.withinLedgers ?? 200) || 200);
   const nocache = request.query.nocache;
@@ -566,7 +576,7 @@ app.get<{ Querystring: { withinLedgers?: string; nocache?: string } }>("/v1/api/
     return result;
   } catch (error) {
     app.log.error({ err: error }, "Failed to query upcoming deadlines");
-    return reply.code(503).send({ error: "contract_query_failed" });
+    return sendError(reply, 503, "contract_query_failed");
   }
 });
 
@@ -575,10 +585,10 @@ app.get<{ Querystring: { action?: string; fromLedger?: string; toLedger?: string
   "/v1/api/admin-log",
   async (request, reply) => {
     if (!findApiKey(database, request.headers["x-api-key"])) {
-      return reply.code(401).send({ error: "admin_log_unauthorized" });
+      return sendError(reply, 401, "admin_log_unauthorized");
     }
     if (!config.STELLAR_CONTRACT_ID) {
-      return reply.code(503).send({ error: "contract_not_configured" });
+      return sendError(reply, 503, "contract_not_configured");
     }
     const { action, fromLedger, toLedger, nocache } = request.query;
     const from = fromLedger !== undefined ? Math.max(0, Number(fromLedger) || 0) : undefined;
@@ -597,7 +607,7 @@ app.get<{ Querystring: { action?: string; fromLedger?: string; toLedger?: string
       return result;
     } catch (error) {
       app.log.error({ err: error }, "Failed to query admin log");
-      return reply.code(503).send({ error: "contract_query_failed" });
+      return sendError(reply, 503, "contract_query_failed");
     }
   },
 );

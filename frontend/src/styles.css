@@ -486,3 +486,27 @@ tr.row-selected td { background: #f4f8f3; }
   .position-summary > div, .position-summary > div:first-child { padding: 0; }
   .position-summary > div + div { border-left: 0; }
 }
+/* --- Issue #352: milestone timeline keyboard navigation styles --- */
+.milestone-timeline { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.milestone-timeline__item { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 4px 10px; border: 1px solid transparent; border-radius: 5px; }
+.milestone-timeline__item:focus-visible { outline: 3px solid #1d6fd1; outline-offset: 2px; border-color: #d8e7dc; }
+.milestone-timeline__item--active { background: #f4f8f3; border-color: #d8e7dc; }
+.milestone-timeline__icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; color: #4c6958; }
+.milestone-timeline__name { flex: 1; min-width: 0; color: #35413a; font-size: 10px; overflow-wrap: anywhere; }
+.milestone-timeline__action { min-height: 28px; padding: 0 10px; color: var(--green-deep); background: #edf5ef; border: 1px solid #d8e7dc; border-radius: 4px; font-size: 9px; font-weight: 650; cursor: pointer; }
+.milestone-timeline__action:hover { background: #e2efe5; }
+
+/* --- Issue #353: shipment list becomes a card list below 768px --- */
+@media (max-width: 767px) {
+  .table-panel { overflow-x: visible; }
+  .table-wrap { overflow: visible; }
+  .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; width: 100%; box-sizing: border-box; }
+  .table-wrap thead { display: none; }
+  .table-wrap table { border-collapse: separate; white-space: normal; }
+  .table-wrap tr { padding: 6px 0; border-bottom: 1px solid #edf0ed; }
+  .table-wrap tr[data-testid="shipment-row"] { display: grid; gap: 6px; margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfa; }
+  .table-wrap td { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 0; padding: 2px 0; border-top: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+  .table-wrap td::before { content: attr(data-label); color: #5f6862; font-size: 8px; font-weight: 700; }
+  .table-wrap td.select-cell { width: auto; }
+  .table-wrap .table-empty { text-align: center; }
+}

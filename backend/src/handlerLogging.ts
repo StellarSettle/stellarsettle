@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { sendError } from "./apiErrors.js";
 
 type DomainFields = Record<string, string | number | undefined>;
 
@@ -41,7 +42,7 @@ export async function withHandlerLogging<T>(
     return result;
   } catch (error) {
     logHandlerError(request, handler, error, fields);
-    reply.code(500).send({ error: "internal_error" });
+    sendError(reply, 500, "internal_error");
     return undefined;
   }
 }
