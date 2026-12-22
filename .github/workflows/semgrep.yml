@@ -1,0 +1,49 @@
+name: Semgrep Security Scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Semgrep runs the p/javascript and p/typescript rule sets and writes
+      # SARIF results so findings are reported in the Security tab.
+      #
+      # False positives must be suppressed inline with a `nosemgrep` comment
+      # that names the rule id, together with an explanatory comment stating
+      # why the finding is a false positive, e.g.:
+      #
+      #   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp
+      #   // False positive: the pattern is a hardcoded constant, not user input.
+      #   const re = new RegExp('^[a-z0-9-]+$');
+      #
+      # The job fails when Semgrep reports high-severity (ERROR) findings.
+      - name: Run Semgrep
+        run: |
+          python3 -m pip install --upgrade semgrep
+          semgrep scan \
+            --config p/javascript \
+            --config p/typescript \
+            --sarif \
+            --output semgrep.sarif \
+            --error \
+            --severity ERROR
+
+      - name: Upload SARIF results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
