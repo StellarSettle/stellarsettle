@@ -41,10 +41,9 @@ export default function ShellControls() {
   }, []);
   return (
     <>
-      <a className="skip-link" href="#overview">Skip to main content</a>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className="shell-controls">
         <NavToggle />
-        <ThemeToggle />
       </div>
     </>
   );

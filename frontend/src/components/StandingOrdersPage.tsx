@@ -134,7 +134,7 @@ export function StandingOrdersPage({ wallet, onConnect, onError, onNotice }: Pro
       <section className="panel table-panel standing-orders-panel">
         <div className="panel-heading table-heading">
           <div><div className="section-kicker">BUYER ORDERS</div><h2>Your standing orders</h2></div>
-          <button className="icon-button refresh-button" title="Refresh standing orders" disabled={!wallet || loading} onClick={() => void load()}>{loading ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}</button>
+          <button className="icon-button refresh-button" title="Refresh standing orders" aria-label="Refresh standing orders" disabled={!wallet || loading} onClick={() => void load()}>{loading ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}</button>
         </div>
         {!wallet && <div className="inline-callout standing-callout"><WalletCards size={16} /><span>Connect Freighter to manage the standing orders you own as a buyer.</span><button onClick={onConnect}>Connect</button></div>}
         {wallet && showCreate && <form className="standing-order-form" onSubmit={handleCreate}>

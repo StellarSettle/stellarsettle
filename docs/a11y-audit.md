@@ -1,12 +1,20 @@
 # Accessibility and responsive audit
 
-Manual code/CSS review of the dashboard against WCAG 2.1 AA. An automated axe run should still be done in CI or the browser.
+Manual code/CSS review of the dashboard against WCAG 2.1 AA, plus an automated axe-core report in CI.
+
+## Automated axe report
+
+`frontend/e2e/a11y.spec.ts` runs `@axe-core/playwright` against the overview
+(shipment list and detail panel), the buyer vault page and the wallet-connect
+modal. The workflow step `Accessibility audit (axe-core)` in
+`.github/workflows/frontend.yml` fails the build when any critical or serious
+violation is reported, so regressions surface per rule id and node count.
 
 ## Findings and fixes
 - No skip link: added "Skip to main content" (`ShellControls.tsx`); `main` made programmatically focusable.
 - Focus indicators were subtle: added a high-contrast `:focus-visible` outline (`a11y.css`).
 - Low-contrast muted text, nav counts, table headers and status pills: darkened to >= 4.5:1 in both themes (`a11y.css`).
-- Icon-only buttons already carry `aria-label`; the new menu and theme toggles expose `aria-expanded`/`aria-pressed`.
+- Icon-only buttons already carry `aria-label`; the new menu and theme toggles expose `aria-expanded`/`aria-pressed`. Refresh buttons keep their tooltip text as an explicit `aria-label`, and the shipment detail exposes a labelled `Copy shipment ID <id>` action.
 - Motion: `prefers-reduced-motion` is respected.
 
 ## Responsive

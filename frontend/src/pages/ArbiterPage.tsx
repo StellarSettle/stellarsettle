@@ -59,7 +59,7 @@ export function ArbiterPage({ wallet, onConnect, onError, onNotice }: Props) {
     <section className="panel">
       <div className="panel-heading">
         <div><div className="section-kicker">{t("arbiter.queueKicker")}</div><h2>{t("arbiter.queueTitle")}</h2></div>
-        <button className="icon-button refresh-button" title={t("arbiter.refresh")} onClick={() => void load()}>{loading ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}</button>
+        <button className="icon-button refresh-button" title={t("arbiter.refresh")} aria-label={t("arbiter.refresh")} onClick={() => void load()}>{loading ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}</button>
       </div>
       {disputes.length ? <div className="event-list">{disputes.map((entry) => {
         const key = keyOf(entry);
