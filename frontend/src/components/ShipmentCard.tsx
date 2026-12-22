@@ -1,4 +1,5 @@
 import type { Shipment } from "../lib/stellar";
+import { CopyButton } from "./CopyButton";
 
 type Props = {
   shipment: Shipment;
@@ -11,6 +12,7 @@ export function ShipmentCard({ shipment, progressPercent, onConfirmMilestone }: 
     <article className="shipment-card" data-testid="shipment-card">
       <header>
         <h3>{shipment.id}</h3>
+        <CopyButton value={shipment.id} label="Copy shipment ID" />
         <span className={`status-pill ${shipment.status.toLowerCase()}`}>{shipment.status}</span>
       </header>
       <div
