@@ -11,6 +11,8 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:update": "vitest run -u",
+    "test:e2e": "playwright test",
+    "test:a11y": "playwright test e2e/a11y.spec.ts",
     "size": "size-limit"
   },
   "size-limit": [
@@ -42,7 +44,9 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.66.1",
     "@size-limit/file": "^14.3.0",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/react": "^16.3.0",

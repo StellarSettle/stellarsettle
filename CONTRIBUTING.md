@@ -50,9 +50,29 @@ STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 PORT=3001
 
 # Frontend (see frontend/README.md for full config)
-NEXT_PUBLIC_API_URL=http://localhost:3001
-NEXT_PUBLIC_NETWORK=testnet
+VITE_BACKEND_URL=http://localhost:8787
+VITE_STELLAR_NETWORK=testnet
 ```
+
+### Feature flags (frontend)
+
+Incomplete or unreleased frontend features are hidden behind environment
+flags with the `VITE_FF_` prefix. Vite only exposes variables that start with
+`VITE_`, so flags work in `.env`, `.env.local` and CI environment variables
+alike, and unset flags are always off in production builds.
+
+```bash
+# frontend/.env
+VITE_FF_LENDING=true     # enable the unreleased lending workspace (/lending)
+```
+
+Use the `useFeatureFlag(name)` hook (frontend/src/hooks/useFeatureFlag.ts)
+anywhere in the tree; it resolves `VITE_FF_<NAME>` where `name` is the
+lower-case flag name (`useFeatureFlag("lending")` reads `VITE_FF_LENDING`).
+A flag counts as enabled only for `true`, `"true"` or `"1"`. Register new
+flags in `frontend/.env.example` with a one-line comment describing the
+feature they gate, and keep the flag wiring in place until the feature ships
+to every environment.
 
 ---
 

@@ -6,16 +6,15 @@ import {
   Bell,
   ChevronDown,
   CircleHelp,
+  Copy,
   ExternalLink,
   FileSearch,
-  Gavel,
-  LayoutDashboard,
   Landmark,
+  LayoutDashboard,
   LoaderCircle,
   PiggyBank,
   Plus,
   RefreshCw,
-  Repeat,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -42,7 +41,6 @@ import {
   type Shipment,
   type ShipmentDetail,
   type Wallet,
-   configuredContractId
 } from "./lib/stellar";
 import { BulkActionsToolbar } from "./components/BulkActionsToolbar";
 import { DisputeForm } from "./components/DisputeForm";
@@ -59,6 +57,9 @@ import type { WalletId } from "./lib/wallets";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { ThemeToggle } from "./components/ThemeToggle";
+import ShellControls from "./components/ShellControls";
+import LendingPage from "./LendingPage";
+import { useFeatureFlag } from "./hooks/useFeatureFlag";
 
 type Escalation = {
   id: string;
@@ -474,6 +475,10 @@ function App() {
   const activity = [...disputeActivity, ...events];
   const allSelected = shipments.length > 0 && shipments.every((row) => selectedIds.includes(row.id));
   const onVault = path === "/vault";
+  // The lending workspace is unreleased; it ships dark and is enabled per
+  // environment with the VITE_FF_LENDING feature flag (see CONTRIBUTING.md).
+  const lendingEnabled = useFeatureFlag("lending");
+  const isLending = lendingEnabled && path === "/lending";
   const overviewLink = (hash: string) => ({
     href: `/${hash}`,
     onClick: (event: React.MouseEvent) => { if (onVault) navigate(`/${hash}`, event); },
@@ -482,6 +487,7 @@ function App() {
   return (
     <div className="app-shell">
       {showWalletModal && <WalletModal onSelect={connectWith} onClose={() => setShowWalletModal(false)} />}
+      <ShellControls />
       <aside className="sidebar">
         <a className="brand" href="/" onClick={(event) => navigate(event, "overview")} aria-label={t("brand.home")}>
           <span className="brand-mark"><span /></span>
@@ -501,6 +507,7 @@ function App() {
           <a className="nav-item" {...overviewLink("#shipment")}><FileSearch size={17} />Shipments<span className="nav-count">{shipment ? "1" : "0"}</span></a>
           <a className="nav-item" {...overviewLink("#activity")}><Activity size={17} />Dispute activity{events.length > 0 && <span className="nav-count alert-count">{events.length}</span>}</a>
           <a className={`nav-item ${onVault ? "active" : ""}`} href="/vault" onClick={(event) => navigate("/vault", event)}><PiggyBank size={17} />Buyer vault</a>
+          {lendingEnabled && <a className={`nav-item ${isLending ? "active" : ""}`} href="/lending" onClick={(event) => navigate("/lending", event)}><Landmark size={17} />Lending</a>}
         </nav>
         <div className="sidebar-bottom">
           <NetworkSwitcher current={appNetwork} onChange={handleNetworkChange} />
@@ -524,7 +531,7 @@ function App() {
         </div>
       </aside>
 
-      <main className="main-area" id={isLending ? "lending" : "overview"}>
+      <main className="main-area" id="main-content" tabIndex={-1}>
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{onVault ? "Buyer vault" : "Overview"}</strong></div>
           <div className="top-actions">
@@ -538,7 +545,9 @@ function App() {
           </div>
         </header>
 
-        {onVault ? <div className="page-content">
+        {isLending ? <div className="page-content">
+          <LendingPage wallet={wallet} onConnect={handleConnect} />
+        </div> : onVault ? <div className="page-content">
           <section className="page-heading">
             <div>
               <div className="eyebrow"><span className="eyebrow-rule" />BUYER</div>
@@ -552,7 +561,7 @@ function App() {
 
           <VaultPage wallet={wallet} defaultToken={shipment?.token ?? ""} onConnect={handleConnect} onError={setError} onNotice={setNotice} />
         </div> : <div className="page-content">
-          <section className="page-heading">
+          <section className="page-heading" id="overview">
             <div>
               <div className="eyebrow"><span className="eyebrow-rule" />{t("overview.eyebrow")}</div>
               <h1>{t("overview.title")}</h1>
@@ -600,7 +609,7 @@ function App() {
               {!wallet && <div className="inline-callout"><WalletCards size={16} /><span>{t("wallet.callout")}</span><button onClick={handleConnect}>{t("wallet.calloutButton")}</button></div>}
               {shipment ? <div className="shipment-detail">
                 <div className="detail-topline">
-                  <div className="shipment-ref"><span className="shipment-icon"><FileSearch size={18} /></span><span><strong>{shipment.id}</strong><small>Created at ledger {shipment.created_at.toLocaleString()}</small></span></div>
+                  <div className="shipment-ref"><span className="shipment-icon"><FileSearch size={18} /></span><span><strong>{shipment.id}</strong><small>Created at ledger {shipment.created_at.toLocaleString()}</small></span><button type="button" className="icon-button" aria-label={`Copy shipment ID ${shipment.id}`} onClick={() => { void navigator.clipboard?.writeText(shipment.id); }}><Copy size={14} /></button></div>
                   <EscrowBalanceHeader loading={escrowLoading} balance={escrowBalance} totalAmount={shipment.total_amount} />
                   <StatusPill status={status} />
                 </div>
@@ -625,7 +634,7 @@ function App() {
             <section className="panel activity-panel" id="activity">
               <div className="panel-heading">
                 <div><div className="section-kicker">NOTIFICATION CENTER</div><h2>Event monitor</h2></div>
-                <button className="icon-button refresh-button" title="Refresh notifications" onClick={() => fetch(`${backendUrl}/v1/api/events?limit=20`).then((response) => response.json()).then((events: Escalation[]) => setNotifications(events.map((e) => ({ ...e, read: true })))).catch(() => setError("Could not refresh backend events."))}><RefreshCw size={16} /></button>
+                <button className="icon-button refresh-button" title="Refresh notifications" aria-label="Refresh notifications" onClick={() => fetch(`${backendUrl}/v1/api/events?limit=20`).then((response) => response.json()).then((events: Escalation[]) => setNotifications(events.map((e) => ({ ...e, read: true })))).catch(() => setError("Could not refresh backend events."))}><RefreshCw size={16} /></button>
               </div>
               {notifications.length > 0 ? <>
                 {eventTypes.length > 1 && <div className="event-type-filters">
