@@ -33,7 +33,22 @@ export type Shipment = {
   secondary_buyer?: string;
   secondary_approval_pending?: boolean;
 };
-export type Milestone = { index: number; name: string; payment_percent: number; status: string };
+export type Milestone = { index: number; name: string; payment_percent: number; status: string; proof_hash?: string; dispute_opened_ledger?: number | string };
+/** Full on-chain shipment record used by the detail views. */
+export type ShipmentDetail = {
+  id: string;
+  status: string;
+  buyers: string[];
+  supplier: string;
+  logistics?: string;
+  arbiter: string;
+  token: string;
+  total_amount: string;
+  released_amount: string;
+  milestones: Milestone[];
+  audit_log?: Array<{ action: string; caller: string; ledger?: number }>;
+  cancellation_reason?: string[];
+};
 export type DisputeEvidence = {
   submitter: string;
   evidence_hash: string;
@@ -144,6 +159,16 @@ export function setActiveNetwork(name: NetworkName) {
 }
 export async function getShipmentSummary(address: string, shipmentId: string): Promise<Shipment> {
   return await readContract(address, "get_shipment_summary", scString(shipmentId)) as Shipment;
+}
+
+/** Full shipment record for the detail panel (#356 deep links land here). */
+export async function getShipment(address: string, shipmentId: string): Promise<ShipmentDetail> {
+  return await readContract(address, "get_shipment", scString(shipmentId)) as ShipmentDetail;
+}
+
+/** Milestone-oriented view of the same record; used by bulk confirmations. */
+export async function getShipmentDetail(address: string, shipmentId: string): Promise<ShipmentDetail> {
+  return getShipment(address, shipmentId);
 }
 
 export async function getEscrowBalance(address: string, shipmentId: string): Promise<string> {

@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Bell,
+  Check,
   ChevronDown,
   CircleHelp,
   ExternalLink,
@@ -32,6 +33,7 @@ import {
   getReputation,
   getShipmentDetail,
   getEscrowBalance,
+  getShipment,
   getShipmentSummary,
   maxBatchCancel,
   raiseDispute,
@@ -42,8 +44,17 @@ import {
   type Shipment,
   type ShipmentDetail,
   type Wallet,
-   configuredContractId
 } from "./lib/stellar";
+import { beginPendingTransaction } from "./lib/pendingTransactions";
+import { shipmentIdFromPath, syncShipmentPath } from "./lib/deepLink";
+import { loadLastShipmentId, saveLastShipmentId } from "./hooks/lastShipmentStorage";
+import { usePagination } from "./hooks/usePagination";
+import { CopyButton } from "./components/CopyButton";
+import { CreateShipmentForm } from "./components/CreateShipmentForm";
+import { Pagination } from "./components/Pagination";
+import { PendingTransactionsBadge } from "./components/PendingTransactionsBadge";
+import { ShipmentWorkbench } from "./components/ShipmentWorkbench";
+import { WalletBalance } from "./components/WalletBalance";
 import { BulkActionsToolbar } from "./components/BulkActionsToolbar";
 import { DisputeForm } from "./components/DisputeForm";
 import { RatingPrompt } from "./components/RatingPrompt";
@@ -58,6 +69,7 @@ import { clearWalletSession, saveWalletSession } from "./lib/walletSession";
 import type { WalletId } from "./lib/wallets";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { NetworkSwitcher } from "./components/NetworkSwitcher";
 import { ThemeToggle } from "./components/ThemeToggle";
 
 type Escalation = {
@@ -117,6 +129,8 @@ function App() {
   const [escrowBalance, setEscrowBalance] = useState<string | null>(null);
   const [escrowLoading, setEscrowLoading] = useState(false);
   const [showWalletMenu, setShowWalletMenu] = useState(false);
+  // #356: set when a deep-linked or looked-up shipment id cannot be resolved.
+  const [shipmentNotFound, setShipmentNotFound] = useState(false);
 
   useEffect(() => {
     const onPopState = () => setPath(currentPath());
@@ -138,31 +152,6 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Unable to refresh shipment.");
     }
   }, [wallet, shipment]);
-
-  useEffect(() => {
-    const updatePath = () => setPathname(window.location.pathname);
-    window.addEventListener("popstate", updatePath);
-    return () => window.removeEventListener("popstate", updatePath);
-  }, []);
-
-  function navigate(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    window.history.pushState(null, "", event.currentTarget.href);
-    setPathname(window.location.pathname);
-    if (window.location.hash) {
-      const targetId = window.location.hash.slice(1);
-      window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" }));
-    } else {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }
-
-  useEffect(() => {
-    const onPop = () => setRoute(routeFromPath(window.location.pathname));
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -191,14 +180,25 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // Restore the last-viewed shipment once a wallet is available.
+    // Restore the deep-linked shipment (#356) or the last-viewed one once a wallet is available.
+    const deepLinked = shipmentIdFromPath(window.location.pathname);
     const saved = loadLastShipmentId();
-    if (!wallet || !saved) return;
+    if (!wallet) return;
+    const target = deepLinked ?? saved;
+    if (!target) return;
+    setShipmentId(target);
     let cancelled = false;
     setLoading(true);
-    getShipmentSummary(wallet.address, saved)
-      .then((result) => { if (!cancelled) setShipment(result); })
-      .catch(() => undefined)
+    getShipmentSummary(wallet.address, target)
+      .then((result) => {
+        if (cancelled) return;
+        setShipment(result);
+        setShipmentNotFound(false);
+      })
+      .catch(() => {
+        // Unknown id (or unreadable contract): surface the 404 state instead of the empty panel.
+        if (!cancelled) setShipmentNotFound(true);
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [wallet]);
@@ -279,25 +279,32 @@ function App() {
     setError("");
     setNotice("");
     setShowDispute(false);
+    // Keep the address bar shareable: /shipments/:id reflects the opened record (#356).
+    syncShipmentPath(id);
     try {
       await loadShipment(wallet.address, id);
     } catch (cause) {
       setShipment(null);
       setDetail(null);
       setReputation(null);
+      setShipmentNotFound(true);
     }
   }
+
   async function loadShipment(address: string, id: string) {
     setLoading(true);
+    setShipmentNotFound(false);
     try {
-      setShipment(await getShipmentSummary(wallet.address, shipmentId.trim()));
-      saveLastShipmentId(shipmentId.trim());
       const [summary, full] = await Promise.all([getShipmentSummary(address, id), getShipment(address, id)]);
       setShipment(summary);
       setDetail(full);
+      saveLastShipmentId(id);
+      syncShipmentPath(id);
     } catch (cause) {
       setShipment(null);
       setDetail(null);
+      setShipmentNotFound(true);
+      syncShipmentPath(null);
       setError(errorMessage(cause, "Unable to load shipment."));
     } finally {
       setLoading(false);
@@ -316,12 +323,16 @@ function App() {
     setWriting(true);
     setError("");
     setNotice("");
+    // #358: the submission is pending until the post-write refresh confirms it on-ledger.
+    const releasePending = beginPendingTransaction();
     try {
       const hash = await action(wallet);
       setNotice(`${success} · ${hash.slice(0, 12)}…`);
       await refreshRows(refreshIds);
+      releasePending();
       return true;
     } catch (cause) {
+      releasePending();
       setError(errorMessage(cause, fallback));
       return false;
     } finally {
@@ -361,6 +372,8 @@ function App() {
     setWriting(true);
     setError("");
     setNotice("");
+    // #358: batch confirmations are pending until every row's refresh returns.
+    const releasePending = beginPendingTransaction();
     const confirmed: string[] = [];
     const skipped: string[] = [];
     const failed: string[] = [];
@@ -380,6 +393,7 @@ function App() {
       }
     }
     await refreshRows(ids);
+    releasePending();
     setWriting(false);
     const summary = `Confirmed milestones on ${confirmed.length} shipment${confirmed.length === 1 ? "" : "s"}${skipped.length ? ` · ${skipped.length} had nothing to confirm` : ""}`;
     if (failed.length) {
@@ -402,7 +416,6 @@ function App() {
     setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
     setError("");
     setNotice("");
-    await loadShipment(wallet.address, shipmentId.trim());
   }
 
   function handleActionStart() {
@@ -442,6 +455,14 @@ function App() {
     }
   }
 
+  const released = shipment?.released_amount ?? "0";
+  const viewedPages = usePagination(shipments, 10);
+  const toast = error || notice ? (
+    <div className={`toast ${error ? "toast-error" : "toast-success"}`} role="status">
+      {error ? <X size={16} /> : <Check size={16} />}{error || notice}
+      <button className="icon-button" onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss"><X size={15} /></button>
+    </div>
+  ) : null;
   const status = shipment?.status ?? "Waiting for lookup";
   const unreadCount = notifications.filter((n) => !n.read).length;
   const eventTypes = Array.from(new Set(notifications.map((n) => n.type)));
@@ -483,7 +504,7 @@ function App() {
     <div className="app-shell">
       {showWalletModal && <WalletModal onSelect={connectWith} onClose={() => setShowWalletModal(false)} />}
       <aside className="sidebar">
-        <a className="brand" href="/" onClick={(event) => navigate(event, "overview")} aria-label={t("brand.home")}>
+        <a className="brand" href="/" onClick={(event) => navigate("/", event)} aria-label={t("brand.home")}>
           <span className="brand-mark"><span /></span>
           <span className="brand-name">stellar<span>settle</span></span>
         </a>
@@ -494,9 +515,6 @@ function App() {
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="primary-nav" aria-label="Primary navigation">
-          <a className="nav-item active" href="#overview"><LayoutDashboard size={17} />Overview</a>
-          <a className="nav-item" href="#shipment"><FileSearch size={17} />Shipments<span className="nav-count">{shipment ? "1" : "0"}</span></a>
-          <a className="nav-item" href="#activity"><Activity size={17} />Dispute activity{unreadCount > 0 && <span className="nav-count alert-count">{unreadCount}</span>}</a>
           <a className={`nav-item ${onVault ? "" : "active"}`} {...overviewLink("#overview")}><LayoutDashboard size={17} />Overview</a>
           <a className="nav-item" {...overviewLink("#shipment")}><FileSearch size={17} />Shipments<span className="nav-count">{shipment ? "1" : "0"}</span></a>
           <a className="nav-item" {...overviewLink("#activity")}><Activity size={17} />Dispute activity{events.length > 0 && <span className="nav-count alert-count">{events.length}</span>}</a>
@@ -507,7 +525,7 @@ function App() {
           <a className="nav-item help-link" href="https://developers.stellar.org/docs" target="_blank" rel="noreferrer"><CircleHelp size={17} />Stellar docs<ExternalLink size={13} /></a>
           <div className="profile-row">
             <span className="profile-avatar">{wallet ? wallet.address.slice(1, 2) : "S"}</span>
-            <span><strong>{wallet ? shortAddress(wallet.address) : t("profile.guest")}</strong><small>{wallet ? t("profile.connected") : t("profile.connectPrompt")}</small></span>
+            <span><strong>{wallet ? shortAddress(wallet.address) : t("profile.guest")}</strong><small>{wallet ? t("profile.connected") : t("profile.connectPrompt")}</small>{wallet && <WalletBalance address={wallet.address} />}</span>
             {wallet && (
               <div className="wallet-menu">
                 <button className="icon-button" aria-label="Account options" aria-expanded={showWalletMenu} onClick={() => setShowWalletMenu((open) => !open)}>
@@ -524,17 +542,19 @@ function App() {
         </div>
       </aside>
 
-      <main className="main-area" id={isLending ? "lending" : "overview"}>
+      <main className="main-area" id={onVault ? "vault" : "overview"}>
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{onVault ? "Buyer vault" : "Overview"}</strong></div>
           <div className="top-actions">
             <LanguageSwitcher />
             <ThemeToggle />
             <span className={`backend-indicator ${apiState}`}><span />API {apiState === "online" ? "connected" : apiState === "offline" ? "offline" : "checking"}</span>
+            <PendingTransactionsBadge />
             <button className="icon-button notification-button" aria-label="Notifications" onClick={() => { markNotificationsAsRead(); setSelectedEventType(null); }}><Bell size={17} />{unreadCount > 0 && <i />}</button>
             <button className={`wallet-button ${wallet ? "connected" : ""}`} onClick={wallet ? disconnectWallet : handleConnect}>
               <WalletCards size={16} />{wallet ? shortAddress(wallet.address) : t("wallet.connect")}
             </button>
+            {wallet && <WalletBalance address={wallet.address} />}
           </div>
         </header>
 
@@ -564,7 +584,7 @@ function App() {
           <section className="metrics-grid" aria-label={t("overview.metricsLabel")}>
             <article className="metric metric-primary">
               <div className="metric-top"><span>{t("metrics.trackedShipment")}</span><span className="metric-icon green-icon"><FileSearch size={16} /></span></div>
-              <div className="metric-value">{shipment ? shipment.id : "—"}</div>
+              <div className="metric-value">{shipment ? shipment.id : "—"}{shipment && <CopyButton value={shipment.id} label="Copy shipment ID" />}</div>
               <div className="metric-foot"><span className="metric-foot-dot" />{shipment ? t("metrics.loadedFromContract") : t("metrics.searchById")}</div>
             </article>
             <article className="metric">
@@ -598,9 +618,12 @@ function App() {
                 <button className="primary-button" disabled={!wallet || loading || !shipmentId.trim()}>{loading ? <LoaderCircle className="spin" size={16} /> : <Search size={16} />}{loading ? t("lookup.loading") : t("lookup.submit")}</button>
               </form>
               {!wallet && <div className="inline-callout"><WalletCards size={16} /><span>{t("wallet.callout")}</span><button onClick={handleConnect}>{t("wallet.calloutButton")}</button></div>}
-              {shipment ? <div className="shipment-detail">
+              {shipmentNotFound ? <div className="empty-shipment" data-testid="shipment-not-found">
+                <span className="empty-icon"><FileSearch size={23} /></span><strong>404 — shipment not found</strong>
+                <span>No shipment exists with that ID on this network. Check the link and try again.</span>
+              </div> : shipment ? <div className="shipment-detail" data-testid="shipment-detail">
                 <div className="detail-topline">
-                  <div className="shipment-ref"><span className="shipment-icon"><FileSearch size={18} /></span><span><strong>{shipment.id}</strong><small>Created at ledger {shipment.created_at.toLocaleString()}</small></span></div>
+                  <div className="shipment-ref"><span className="shipment-icon"><FileSearch size={18} /></span><span><strong>{shipment.id}</strong><CopyButton value={shipment.id} label="Copy shipment ID" /><small>Created at ledger {shipment.created_at.toLocaleString()}</small></span></div>
                   <EscrowBalanceHeader loading={escrowLoading} balance={escrowBalance} totalAmount={shipment.total_amount} />
                   <StatusPill status={status} />
                 </div>
@@ -685,7 +708,7 @@ function App() {
             <div className="table-wrap">
               <table>
                 <thead><tr><th className="select-cell"><input type="checkbox" aria-label="Select all shipments" checked={allSelected} disabled={!shipments.length || writing} onChange={() => setSelectedIds(allSelected ? [] : shipments.map((row) => row.id))} /></th><th>SHIPMENT</th><th>STATUS</th><th>ESCROW</th><th>MILESTONES</th><th>DISPUTES</th><th>CREATED LEDGER</th></tr></thead>
-                <tbody>{shipments.length ? shipments.map((row) => <tr key={row.id} className={selectedIds.includes(row.id) ? "row-selected" : ""}><td className="select-cell"><input type="checkbox" aria-label={`Select shipment ${row.id}`} checked={selectedIds.includes(row.id)} disabled={writing} onChange={() => toggleSelected(row.id)} /></td><td><button className="table-id table-link" onClick={() => openShipment(row.id)}><span className="table-file"><FileSearch size={14} /></span>{row.id}</button></td><td><StatusPill status={row.status} /></td><td>{amount(row.total_amount)} <span className="muted">units</span></td><td>{row.milestone_count}</td><td>{row.open_disputes > 0 ? <span className="dispute-count">{row.open_disputes} open</span> : "None"}</td><td>{row.created_at.toLocaleString()}</td></tr>) : <tr><td colSpan={7} className="table-empty">No shipment loaded. Search above to view a contract record.</td></tr>}</tbody>
+                <tbody>{shipments.length ? shipments.map((row) => <tr key={row.id} className={selectedIds.includes(row.id) ? "row-selected" : ""}><td className="select-cell"><input type="checkbox" aria-label={`Select shipment ${row.id}`} checked={selectedIds.includes(row.id)} disabled={writing} onChange={() => toggleSelected(row.id)} /></td><td><span className="table-id-wrap"><button className="table-id table-link" onClick={() => openShipment(row.id)}><span className="table-file"><FileSearch size={14} /></span>{row.id}</button><CopyButton value={row.id} label="Copy shipment ID" /></span></td><td><StatusPill status={row.status} /></td><td>{amount(row.total_amount)} <span className="muted">units</span></td><td>{row.milestone_count}</td><td>{row.open_disputes > 0 ? <span className="dispute-count">{row.open_disputes} open</span> : "None"}</td><td>{row.created_at.toLocaleString()}</td></tr>) : <tr><td colSpan={7} className="table-empty">No shipment loaded. Search above to view a contract record.</td></tr>}</tbody>
               </table>
             </div>
             <Pagination label="Shipment records" page={viewedPages.page} pageCount={viewedPages.pageCount} onPageChange={viewedPages.setPage} />
