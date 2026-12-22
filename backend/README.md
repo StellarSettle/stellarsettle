@@ -85,6 +85,10 @@ Retention is obtained from the RPC's [`getHealth` ledger window](https://develop
 
 To recover a reported gap, use an RPC provider that still retains the required range and set `BACKFILL_FROM_LEDGER` to its first missing ledger, then restart. Checkpoint scope deliberately excludes the RPC URL so changing providers preserves progress. Remove the override after recovery. The historical gap warning remains available for operator audit even after an explicit replay; inspect recovery logs and stored events to verify that replay. If no provider retains the range, an external archival source is required; this service does not fabricate or silently mark that history as recovered.
 
+## OpenTelemetry tracing
+
+The backend instruments Fastify requests (root spans covering full handler duration) and Soroban RPC client calls (child spans with latency) using `@opentelemetry/sdk-node` and exports traces via OTLP/HTTP. Run `docker compose up` from the repository root and open Jaeger at `http://localhost:16686` (`stellarsettle-backend` service) to inspect traces locally, or point `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` at Honeycomb or Grafana Tempo. See `BACKEND_CONFIG.md` for all tracing environment variables.
+
 ## Database migrations
 
 The backend runs all pending schema migrations automatically at startup. Schema changes live in `migrations/` as `NNN_name.up.sql` / `NNN_name.down.sql` pairs. Applied migrations are tracked in the `schema_migrations` table of the database at `DATABASE_PATH`; the initial migration also adopts existing tables without deleting their data.
