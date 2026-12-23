@@ -1,0 +1,11 @@
+# Netlify config for the StellarSettle frontend (#416).
+# Set the Netlify base directory to "frontend".
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# SPA fallback so React Router routes resolve to index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

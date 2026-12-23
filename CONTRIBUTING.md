@@ -41,17 +41,11 @@ cd backend && cargo build && cd ..
 
 ### Environment Setup
 
-Create a `.env` file in the root directory:
+Copy the example environment files and adjust the values (see `backend/README.md` and `frontend/README.md` for the full config):
 
 ```bash
-# Backend (see backend/README.md for full config)
-DATABASE_URL=postgresql://user:pass@localhost:5432/stellarsettle
-STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-PORT=3001
-
-# Frontend (see frontend/README.md for full config)
-NEXT_PUBLIC_API_URL=http://localhost:3001
-NEXT_PUBLIC_NETWORK=testnet
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
 ```
 
 ---
