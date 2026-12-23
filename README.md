@@ -3498,3 +3498,6 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 - #256: Add contract test for the full happy-path lifecycle
 <!-- handsoff-issue-252 -->
 - #252: Add contract code coverage reporting to CI
+
+<!-- handsoff-issue-422 -->
+- #422: Add a project roadmap to the GitHub Projects board
