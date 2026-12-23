@@ -8,7 +8,7 @@ import {
   type MilestoneSplitProposal,
   type Wallet,
 } from "../lib/stellar";
-import { errorMessage, shortAddress } from "../lib/format";
+import { errorMessage, formatUsdc, shortAddress } from "../lib/format";
 
 type Props = {
   wallet: Wallet;
@@ -92,6 +92,7 @@ export function MilestoneSplitPanel({ wallet, shipmentId, milestones, onApplied,
 
   const original = proposal ? milestones.find((milestone) => milestone.index === proposal.milestone_index) : undefined;
   const isProposer = proposal?.proposer === wallet.address;
+  const originalAmount = original ? formatUsdc(original.amount) : null;
 
   return (
     <div className="split-panel">
@@ -100,7 +101,7 @@ export function MilestoneSplitPanel({ wallet, shipmentId, milestones, onApplied,
         : proposal ? <div className="split-proposal" role="region" aria-label="Pending split proposal">
           <div className="split-proposal-top">
             <GitFork size={14} />
-            <span><strong>Pending split of milestone {proposal.milestone_index + 1}{original ? ` · ${original.name}` : ""}</strong><small>Proposed by {isProposer ? "you" : shortAddress(proposal.proposer)}</small></span>
+            <span><strong>Pending split of milestone {proposal.milestone_index + 1}{original ? ` · ${original.name}` : ""}{originalAmount ? ` · ${originalAmount}` : ""}</strong><small>Proposed by {isProposer ? "you" : shortAddress(proposal.proposer)}</small></span>
           </div>
           <ul className="split-parts">{proposal.parts.map((part, index) => <li key={`${part.name}-${index}`}><span>{part.name}</span><strong>{part.payment_percent}%</strong></li>)}</ul>
           {isProposer ? <div className="sub-empty">Awaiting counterparty approval.</div>
@@ -109,7 +110,7 @@ export function MilestoneSplitPanel({ wallet, shipmentId, milestones, onApplied,
         : !showForm && <div className="sub-empty">{splittable.length ? "No pending split proposal." : "No pending milestones available to split."}</div>}
       {!proposal && showForm && selected && <form className="metadata-form split-form" onSubmit={handlePropose}>
         <select aria-label="Milestone to split" value={selected.index} onChange={(event) => setMilestoneIndex(Number(event.target.value))}>
-          {splittable.map((milestone) => <option key={milestone.index} value={milestone.index}>{milestone.index + 1}. {milestone.name} ({milestone.payment_percent}%)</option>)}
+          {splittable.map((milestone) => <option key={milestone.index} value={milestone.index}>{milestone.index + 1}. {milestone.name} ({milestone.payment_percent}% · {formatUsdc(milestone.amount)})</option>)}
         </select>
         <input aria-label="First part name" placeholder="First part name" value={firstName} onChange={(event) => setFirstName(event.target.value)} required />
         <input aria-label="First part percent" inputMode="numeric" pattern="[0-9]+" placeholder="%" value={firstPercent} onChange={(event) => setFirstPercent(event.target.value)} required />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle, Pause, Play, ShieldCheck, WalletCards } from "lucide-react";
+import { formatUsdc } from "../lib/format";
 import {
   configuredAdminAddress,
   getFeeConfig,
@@ -115,6 +116,7 @@ export function AdminPage({ wallet, onConnect, onError, onNotice }: Props) {
       {(access.admin || access.feeManager) && <section className="panel">
         <div className="panel-heading"><div><div className="section-kicker">{t("admin.feeKicker")}</div><h2>{t("admin.feeTitle")}</h2></div></div>
         <p className="muted">{fee ? t("admin.current", { bps: fee.fee_bps, treasury: short(fee.treasury) }) : t("admin.noFee")}</p>
+        {fee && <p className="muted">{formatUsdc(fee.fee_bps)}</p>}
         <form className="metadata-form" onSubmit={saveFee}>
           <input aria-label={t("admin.feeBps")} placeholder={t("admin.feeBps")} type="number" min={0} max={1000} value={feeBps} onChange={(event) => setFeeBps(event.target.value)} required />
           <input aria-label={t("admin.treasury")} placeholder={t("admin.treasury")} value={treasury} onChange={(event) => setTreasury(event.target.value)} required />

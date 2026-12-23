@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { getMaxEvidencePerMilestone, getMilestones, type Milestone, type Wallet } from "../lib/stellar";
-import { errorMessage } from "../lib/format";
+import { errorMessage, formatUsdc } from "../lib/format";
 import { DisputeEvidencePanel } from "./DisputeEvidencePanel";
 import { MilestoneSplitPanel } from "./MilestoneSplitPanel";
 import { DisputeModal } from "./DisputeModal";
@@ -51,7 +51,7 @@ export function ShipmentMilestones({ wallet, shipmentId, onShipmentChanged, onEr
       <div className="sub-heading"><span>MILESTONES</span>{loading && <LoaderCircle className="spin" size={14} />}</div>
       {milestones.length ? <ul className="milestone-list">{milestones.map((milestone) => <li key={milestone.index} className="milestone-row">
         <div className="milestone-line">
-          <span><strong>{milestone.index + 1}. {milestone.name}</strong><small>{milestone.payment_percent}% of escrow</small></span>
+          <span><strong>{milestone.index + 1}. {milestone.name}</strong><small>{milestone.payment_percent}% of escrow{milestone.amount != null ? ` · ${formatUsdc(milestone.amount)}` : ""}</small></span>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <span className={`status-pill ${milestone.status.toLowerCase()}`}><span />{milestone.status}</span>
             {isDisputable(milestone.status) && (

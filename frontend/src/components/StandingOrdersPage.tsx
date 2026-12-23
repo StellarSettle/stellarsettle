@@ -9,7 +9,8 @@ import {
   type StandingOrderInput,
   type Wallet,
 } from "../lib/stellar";
-import { amount, errorMessage, shortAddress } from "./shared";
+import { errorMessage, shortAddress } from "./shared";
+import { formatUsdc } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -159,7 +160,7 @@ export function StandingOrdersPage({ wallet, onConnect, onError, onNotice }: Pro
                   <td><span className="table-id">#{order.order_id}</span></td>
                   <td>{order.template_name}</td>
                   <td><code>{shortAddress(order.supplier)}</code></td>
-                  <td>{amount(order.amount)} <span className="muted">units</span></td>
+                  <td>{formatUsdc(order.amount)}</td>
                   <td>{order.occurrences} / {order.max_occurrences}</td>
                   <td>{order.next_ledger.toLocaleString()}</td>
                   <td><span className={`status-pill ${status.toLowerCase()}`}><span />{status}</span></td>

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   WalletCards,
 } from "lucide-react";
+import { formatUsdc } from "./lib/format";
 import type { Wallet } from "./lib/stellar";
 import {
   borrow,
@@ -31,11 +32,7 @@ type Props = { wallet: Wallet | null; onConnect: () => Promise<void> };
 const maxInt128 = ((1n << 127n) - 1n).toString();
 
 function formatAmount(value: bigint | string) {
-  try {
-    return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(BigInt(value));
-  } catch {
-    return String(value);
-  }
+  return formatUsdc(value);
 }
 
 function healthLabel(position: LoanPosition, snapshot: LoanSnapshot) {
@@ -196,9 +193,9 @@ function LendingPage({ wallet, onConnect }: Props) {
       {snapshot && <>
         {snapshot.paused && <div className="pool-paused"><CircleAlert size={15} />Pool paused: state-changing calls are currently unavailable.</div>}
         <section className="metrics-grid lending-metrics" aria-label="Lending pool status">
-          <article className="metric metric-primary"><div className="metric-top"><span>Total liquidity</span><span className="metric-icon green-icon"><Coins size={16} /></span></div><div className="metric-value">{formatAmount(snapshot.pool.totalDeposits)}</div><div className="metric-foot">Debt-token base units</div></article>
-          <article className="metric"><div className="metric-top"><span>Available to borrow</span><span className="metric-icon blue-icon"><ArrowUpFromLine size={16} /></span></div><div className="metric-value">{formatAmount(freeLiquidity > 0n ? freeLiquidity : 0n)}</div><div className="metric-foot">Pool liquidity not currently borrowed</div></article>
-          <article className="metric"><div className="metric-top"><span>Your deposits</span><span className="metric-icon amber-icon"><ArrowDownToLine size={16} /></span></div><div className="metric-value">{formatAmount(snapshot.depositorBalance)}</div><div className="metric-foot">Maximum withdrawable {formatAmount(withdrawable)}</div></article>
+          <article className="metric metric-primary"><div className="metric-top"><span>Total liquidity</span><span className="metric-icon green-icon"><Coins size={16} /></span></div><div className="metric-value">{formatUsdc(snapshot.pool.totalDeposits)}</div><div className="metric-foot">Debt-token base units</div></article>
+          <article className="metric"><div className="metric-top"><span>Available to borrow</span><span className="metric-icon blue-icon"><ArrowUpFromLine size={16} /></span></div><div className="metric-value">{formatUsdc(freeLiquidity > 0n ? freeLiquidity : 0n)}</div><div className="metric-foot">Pool liquidity not currently borrowed</div></article>
+          <article className="metric"><div className="metric-top"><span>Your deposits</span><span className="metric-icon amber-icon"><ArrowDownToLine size={16} /></span></div><div className="metric-value">{formatUsdc(snapshot.depositorBalance)}</div><div className="metric-foot">Maximum withdrawable {formatUsdc(withdrawable)}</div></article>
           <article className="metric"><div className="metric-top"><span>Your health factor</span><span className="metric-icon coral-icon"><Gauge size={16} /></span></div><div className="metric-value status-metric">{healthLabel(snapshot.position, snapshot)}</div><div className="metric-foot">Healthy at 1.00 or above</div></article>
         </section>
 
@@ -214,7 +211,7 @@ function LendingPage({ wallet, onConnect }: Props) {
               <form className="loan-form" onSubmit={(event) => submit(event, "Withdraw", () => withdrawLiquidity(wallet!, withdrawValue))}>
                 <div className="loan-form-heading"><ArrowUpFromLine size={16} /><strong>Withdraw liquidity</strong></div>
                 <Field label="Withdraw amount" value={withdrawValue} onChange={setWithdrawValue} disabled={!wallet || !!writing || snapshot.paused} max={withdrawable.toString()} />
-                <div className="loan-form-note">Up to {formatAmount(withdrawable)} units, limited by pool liquidity.</div>
+                <div className="loan-form-note">Up to {formatUsdc(withdrawable)}, limited by pool liquidity.</div>
                 <button className="secondary-button" disabled={!wallet || !!writing || snapshot.paused || withdrawable === 0n}>{writing === "Withdraw" ? <LoaderCircle className="spin" size={15} /> : <ArrowUpFromLine size={15} />}{writing === "Withdraw" ? "Signing" : "Withdraw"}</button>
               </form>
             </div>
@@ -223,11 +220,11 @@ function LendingPage({ wallet, onConnect }: Props) {
           <section className="panel lending-panel">
             <div className="panel-heading"><div><div className="section-kicker">BORROWER POSITION</div><h2>Collateral and debt</h2></div><span className="chain-badge"><span />ORACLE PRICED</span></div>
             <div className="position-summary">
-              <div><span>COLLATERAL</span><strong>{formatAmount(snapshot.position.collateral)}</strong></div>
-              <div><span>OUTSTANDING DEBT</span><strong>{formatAmount(snapshot.position.debt)}</strong></div>
-              <div><span>BORROW CAPACITY</span><strong>{formatAmount(capacity)}</strong></div>
+              <div><span>COLLATERAL</span><strong>{formatUsdc(snapshot.position.collateral)}</strong></div>
+              <div><span>OUTSTANDING DEBT</span><strong>{formatUsdc(snapshot.position.debt)}</strong></div>
+              <div><span>BORROW CAPACITY</span><strong>{formatUsdc(capacity)}</strong></div>
             </div>
-            <div className="oracle-note">Oracle prices: collateral {formatAmount(snapshot.collateralPrice)} · debt {formatAmount(snapshot.debtPrice)} (1e8 scale)</div>
+            <div className="oracle-note">Oracle prices: collateral {formatUsdc(snapshot.collateralPrice)} · debt {formatUsdc(snapshot.debtPrice)} (1e8 scale)</div>
             <div className="loan-forms borrower-forms">
               <form className="loan-form" onSubmit={(event) => submit(event, "Post collateral", () => depositCollateral(wallet!, collateralValue))}>
                 <div className="loan-form-heading"><Coins size={16} /><strong>Post collateral</strong></div>
@@ -237,7 +234,7 @@ function LendingPage({ wallet, onConnect }: Props) {
               <form className="loan-form" onSubmit={(event) => submit(event, "Borrow", () => borrow(wallet!, borrowValue))}>
                 <div className="loan-form-heading"><ArrowUpFromLine size={16} /><strong>Borrow debt tokens</strong></div>
                 <Field label="Borrow amount" value={borrowValue} onChange={setBorrowValue} disabled={!wallet || !!writing || snapshot.paused} max={capacity.toString()} />
-                <div className="loan-form-note">Available capacity: {formatAmount(capacity)} units.</div>
+                <div className="loan-form-note">Available capacity: {formatUsdc(capacity)}.</div>
                 <button className="secondary-button" disabled={!wallet || !!writing || snapshot.paused || capacity === 0n}>{writing === "Borrow" ? <LoaderCircle className="spin" size={15} /> : <ArrowUpFromLine size={15} />}{writing === "Borrow" ? "Signing" : "Borrow"}</button>
               </form>
               <form className="loan-form loan-form-repay" onSubmit={(event) => submit(event, "Repay", () => repay(wallet!, repayValue))}>

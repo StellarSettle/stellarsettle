@@ -255,6 +255,11 @@ pub struct Shipment {
     /// Configurable grace period (in ledgers) before late-delivery penalty accrual starts.
     /// When set > 0, penalties only start counting from (deadline + grace_period_ledgers).
     pub grace_period_ledgers: u32,
+
+    // ── #402 On-chain shipment tagging ─────────────────────────
+    /// Optional categorisation tags (e.g. industry, region). Empty by default.
+    /// Bounded by `MAX_SHIPMENT_TAGS` entries, each at most `MAX_TAG_LENGTH` bytes.
+    pub tags: Vec<String>,
 }
 
 /// Cancellation policy stored separately (keeps Shipment within the contracttype field limit).
@@ -16843,6 +16848,48 @@ impl StellarSettleContract {
             .has(&DataKeyExt2::ComplianceHold(shipment_id))
     }
 
+    // ----------------------------------------------------------
+    // #402: ON-CHAIN SHIPMENT TAGGING
+    // ----------------------------------------------------------
+
+    /// Read the categorisation tags attached to a shipment at creation.
+    /// Returns an empty vector for shipments created without tags.
+    pub fn get_shipment_tags(env: Env, shipment_id: String) -> Vec<String> {
+        let shipment = Self::get_shipment_internal(&env, &shipment_id);
+        shipment.tags
+    }
+
+    /// Validate a candidate tag list: at most `MAX_SHIPMENT_TAGS` entries,
+    /// each non-empty, non-whitespace-only, and at most `MAX_TAG_LENGTH` bytes.
+    fn validate_tags(tags: &Vec<String>) {
+        if tags.len() > MAX_SHIPMENT_TAGS {
+            panic!("too many shipment tags");
+        }
+        for i in 0..tags.len() {
+            let tag = tags.get(i).unwrap();
+            let len = tag.len();
+            if len == 0 {
+                panic!("tag must not be empty");
+            }
+            if len > MAX_TAG_LENGTH {
+                panic!("tag too long");
+            }
+            let mut buf = [0u8; MAX_TAG_LENGTH as usize];
+            let len_usize = len as usize;
+            tag.copy_into_slice(&mut buf[..len_usize]);
+            let mut all_whitespace = true;
+            for b in buf[..len_usize].iter() {
+                if *b != b' ' && *b != b'\t' && *b != b'\n' && *b != b'\r' {
+                    all_whitespace = false;
+                    break;
+                }
+            }
+            if all_whitespace {
+                panic!("tag must not be whitespace");
+            }
+        }
+    }
+
     fn assert_shipment_not_on_hold(env: &Env, shipment_id: &String) {
         if env
             .storage()
@@ -17093,7 +17140,18 @@ impl StellarSettleContract {
         env.storage()
             .instance()
             .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
-        Self::get_shipment_internal(&env, &shipment_id)
+        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        // #402: Backfill tags for shipments persisted before the field existed.
+        if shipment.tags.len() == 0 {
+            if let Some(tags) = env
+                .storage()
+                .persistent()
+                .get::<DataKeyExt4, Vec<String>>(&DataKeyExt4::ShipmentTags(shipment_id.clone()))
+            {
+                shipment.tags = tags;
+            }
+        }
+        shipment
     }
 
     // ----------------------------------------------------------
@@ -22028,6 +22086,7 @@ impl StellarSettleContract {
         bump_key!(DataKeyExt4::ShipmentHadDispute(shipment_id.clone()));
         bump_key!(DataKeyExt4::PendingExpiryExtension(shipment_id.clone()));
         bump_key!(DataKeyExt4::TotalExpiryExtended(shipment_id.clone()));
+        bump_key!(DataKeyExt4::ShipmentTags(shipment_id.clone()));
 
         let oracle_purpose = env
             .storage()
@@ -22184,6 +22243,7 @@ mod test_granular_roles;
 mod test_milestone_order_and_refund;
 mod test_admin_auth_audit;
 mod test_weight_overflow;
+mod test_shipment_tags;
 // Disabled: exercises milestone insurance holdback / oracle price-condition
 // APIs (see NEW_MILESTONE_FEATURES.md) that have not been implemented yet.
 // mod test_milestone_insurance_and_oracle;

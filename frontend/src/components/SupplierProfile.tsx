@@ -3,6 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import type { Wallet } from "../lib/stellar";
 import { queryContract, scAddr } from "../lib/contractCalls";
 import { completionRate, formatAverageRating, isStellarAddress, supplierFromHash, supplierHash, tierName, totalOrders, type Reputation } from "../lib/reputation";
+import { formatUsdc } from "../lib/format";
 import "./SupplierProfile.css";
 
 type Profile = { reputation: Reputation; ratingCount: number; averageX100: number; tier: string };
@@ -62,9 +63,9 @@ export function SupplierProfile({ wallet }: { wallet: Wallet | null }) {
       {profile && (
         <div className="sp-grid">
           <div><span>TIER</span><strong className={`sp-tier sp-${profile.tier.toLowerCase()}`}>{profile.tier}</strong></div>
-          <div><span>COMPLETED</span><strong>{profile.reputation.completed}</strong></div>
-          <div><span>DISPUTED</span><strong>{profile.reputation.disputed}</strong></div>
-          <div><span>CANCELLED</span><strong>{profile.reputation.cancelled}</strong></div>
+          <div><span>COMPLETED</span><strong>{formatUsdc(profile.reputation.completed)}</strong></div>
+          <div><span>DISPUTED</span><strong>{formatUsdc(profile.reputation.disputed)}</strong></div>
+          <div><span>CANCELLED</span><strong>{formatUsdc(profile.reputation.cancelled)}</strong></div>
           <div><span>COMPLETION RATE</span><strong>{completionRate(profile.reputation)}</strong><small>{totalOrders(profile.reputation)} shipments</small></div>
           <div><span>RATING</span><strong>{profile.ratingCount ? `${formatAverageRating(profile.averageX100)} / 5` : "Not rated"}</strong><small>{profile.ratingCount} ratings</small></div>
         </div>

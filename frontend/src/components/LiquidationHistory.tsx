@@ -1,6 +1,7 @@
 import { useState } from "react";
 import "./LiquidationHistory.css";
 import { LIQUIDATION_PAGE_SIZE, pageCount, pageSlice, type LiquidationEvent } from "../lib/liquidationPaging";
+import { formatUsdc } from "../lib/format";
 
 type Props = {
   events: LiquidationEvent[];
@@ -25,7 +26,7 @@ export function LiquidationHistory({ events, pageSize = LIQUIDATION_PAGE_SIZE, l
         </thead>
         <tbody>
           {pageSlice(events, current, pageSize).map((e) => (
-            <tr key={e.id}><td>{e.liquidated}</td><td>{e.amountSeized}</td><td>{e.ledger}</td></tr>
+            <tr key={e.id}><td>{e.liquidated}</td><td>{formatUsdc(e.amountSeized)}</td><td>{e.ledger}</td></tr>
           ))}
         </tbody>
       </table>

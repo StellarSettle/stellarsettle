@@ -4,6 +4,7 @@ import { xdr } from "@stellar/stellar-sdk";
 import type { Wallet } from "../lib/stellar";
 import { invokeContract, queryContract, scAddr, scStr } from "../lib/contractCalls";
 import { emptyDraft, milestoneToScVal, validateTemplate, type MilestoneDraft, type ShipmentDraft } from "../lib/milestoneTemplates";
+import { formatUsdc } from "../lib/format";
 import "./MilestoneTemplateManager.css";
 
 export function MilestoneTemplateManager({ wallet, onUseTemplate }: { wallet: Wallet | null; onUseTemplate?: (draft: ShipmentDraft) => void }) {
@@ -93,6 +94,9 @@ export function MilestoneTemplateManager({ wallet, onUseTemplate }: { wallet: Wa
           {(["shipmentId", "supplier", "logistics", "arbiter", "token", "totalAmount"] as const).map((field) => (
             <input key={field} aria-label={field} placeholder={field} value={draft[field]} onChange={(event) => setDraft({ ...draft, [field]: event.target.value })} />
           ))}
+          {draft.totalAmount.trim() !== "" && (
+            <p className="tm-note" aria-label="Formatted total amount">{formatUsdc(draft.totalAmount)}</p>
+          )}
         </div>
       )}
     </section>

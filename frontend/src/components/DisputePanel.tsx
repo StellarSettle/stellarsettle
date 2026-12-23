@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { resolveDispute, type ShipmentDetail, type Wallet } from "../lib/stellar";
-import { errorMessage, formatAmount } from "../lib/format";
+import { errorMessage, formatUsdc } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -44,7 +44,7 @@ export function DisputePanel({ wallet, shipment, onStart, onResolved, onError }:
             <strong>{milestone.name}</strong>
             <small>Milestone {milestone.index + 1}{milestone.proof_hash ? ` · ${milestone.proof_hash}` : ""}</small>
             <small className="dispute-split" aria-label={`Disputed and undisputed amounts for milestone ${milestone.index + 1}`}>
-              {isPartial ? "Partial dispute · " : ""}Disputed: {formatAmount(disputedAmount)} · Undisputed: {formatAmount(undisputedAmount)}
+              {isPartial ? "Partial dispute · " : ""}Disputed: {formatUsdc(disputedAmount)} · Undisputed: {formatUsdc(undisputedAmount)}
             </small>
           </span>
           <span className="dispute-actions">

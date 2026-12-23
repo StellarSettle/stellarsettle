@@ -5,6 +5,26 @@ import { errorMessage } from "../lib/format";
 
 type MilestoneRow = { name: string; percent: string };
 
+export const MAX_TAGS = 8;
+export const MAX_TAG_LENGTH = 32;
+
+export function normalizeTags(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+}
+
+export function validateTags(tags: string[]): string | null {
+  if (tags.length > MAX_TAGS) {
+    return `Add at most ${MAX_TAGS} tags.`;
+  }
+  if (tags.some((tag) => tag.length > MAX_TAG_LENGTH)) {
+    return `Each tag must be ${MAX_TAG_LENGTH} characters or fewer.`;
+  }
+  return null;
+}
+
 type Props = {
   wallet: Wallet | null;
   onStart: () => void;
@@ -26,11 +46,15 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
   const [totalAmount, setTotalAmount] = useState("");
   const [milestoneMode, setMilestoneMode] = useState<CreateShipmentInput["milestoneMode"]>("Sequential");
   const [milestones, setMilestones] = useState<MilestoneRow[]>(initialMilestones);
+  const [tagsInput, setTagsInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const percentTotal = milestones.reduce((sum, row) => sum + (Number(row.percent) || 0), 0);
   const amountValid = /^\d+$/.test(totalAmount.trim()) && BigInt(totalAmount.trim()) > 0n;
   const milestonesValid = milestones.length > 0 && percentTotal === 100 && milestones.every((row) => row.name.trim() && Number(row.percent) > 0);
+  const tags = normalizeTags(tagsInput);
+  const tagsError = validateTags(tags);
+  const tagsValid = tagsError === null;
 
   function updateMilestone(index: number, patch: Partial<MilestoneRow>) {
     setMilestones((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -47,6 +71,10 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
       onError("Milestone percentages must be positive and add up to 100.");
       return;
     }
+    if (!tagsValid) {
+      onError(tagsError ?? "Invalid tags.");
+      return;
+    }
     const id = shipmentId.trim();
     setSubmitting(true);
     onStart();
@@ -60,6 +88,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
         totalAmount: totalAmount.trim(),
         milestoneMode,
         milestones: milestones.map((row) => ({ name: row.name.trim(), paymentPercent: Number(row.percent) })),
+        tags,
       });
       setShipmentId("");
       setSupplier("");
@@ -68,6 +97,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
       setToken("");
       setTotalAmount("");
       setMilestones(initialMilestones);
+      setTagsInput("");
       await onCreated(id, hash);
     } catch (cause) {
       onError(errorMessage(cause, "Shipment creation failed."));
@@ -92,7 +122,12 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
           <label className="field"><span>Arbiter</span><input aria-label="Arbiter address" placeholder="G..." value={arbiter} onChange={(event) => setArbiter(event.target.value)} required /></label>
           <label className="field"><span>Token contract</span><input aria-label="Token address" placeholder="C..." value={token} onChange={(event) => setToken(event.target.value)} required /></label>
           <label className="field"><span>Milestone mode</span><select aria-label="Milestone mode" value={milestoneMode} onChange={(event) => setMilestoneMode(event.target.value as CreateShipmentInput["milestoneMode"])}><option value="Sequential">Sequential</option><option value="Parallel">Parallel</option></select></label>
+          <label className="field"><span>Tags (optional, comma-separated)</span><input aria-label="Shipment tags" aria-invalid={!tagsValid} placeholder="e.g. electronics, eu" value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} /></label>
         </div>
+        {tags.length > 0 && <div className="tag-chips" aria-label="Selected tags">
+          {tags.map((tag, index) => <span className="tag-chip" key={`${tag}-${index}`}>{tag}</span>)}
+        </div>}
+        {!tagsValid && <div className="inline-callout text-coral" role="alert">{tagsError}</div>}
         <div className="milestone-editor">
           <div className="milestone-editor-head"><span>MILESTONES</span><span className={percentTotal === 100 ? "" : "text-coral"}>{percentTotal}% of 100%</span></div>
           {milestones.map((row, index) => <div className="milestone-row" key={index}>
@@ -103,7 +138,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
           <button type="button" className="text-button" onClick={() => setMilestones((rows) => [...rows, { name: "", percent: "" }])}><Plus size={15} />Add milestone</button>
         </div>
         <div className="form-actions">
-          <button className="primary-button" disabled={!wallet || submitting}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{submitting ? "Signing" : "Sign & create"}</button>
+          <button className="primary-button" disabled={!wallet || submitting || !tagsValid}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{submitting ? "Signing" : "Sign & create"}</button>
         </div>
       </form>
     </section>

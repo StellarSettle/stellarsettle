@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Ban, LoaderCircle } from "lucide-react";
 import { cancelShipment, cancellationRefund, type ShipmentDetail, type Wallet } from "../lib/stellar";
-import { amount, errorMessage } from "../lib/format";
+import { errorMessage, formatUsdc } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -20,7 +20,7 @@ export function CancelShipmentForm({ wallet, shipment, onStart, onCancelled, onE
     return (
       <div className="action-block cancelled-block">
         <div className="action-block-head"><strong>Shipment cancelled</strong><small>Refund</small></div>
-        <p className="refund-line">Refunded <strong>{amount(cancellationRefund(shipment))}</strong> units to the buyer.</p>
+        <p className="refund-line">Refunded <strong>{formatUsdc(cancellationRefund(shipment))}</strong> to the buyer.</p>
       </div>
     );
   }

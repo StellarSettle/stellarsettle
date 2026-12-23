@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { submitProof, type ShipmentDetail, type Wallet } from "../lib/stellar";
-import { errorMessage } from "../lib/format";
+import { errorMessage, formatUsdc } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -49,7 +49,7 @@ export function ProofSubmissionForm({ wallet, shipment, onStart, onSubmitted, on
       <div className="action-block-head"><strong>Submit delivery proof</strong><small>Supplier / logistics</small></div>
       <form className="proof-form" onSubmit={handleSubmit} aria-label="Submit proof">
         <select aria-label="Proof milestone" value={milestoneIndex ?? ""} onChange={(event) => setSelected(event.target.value)} disabled={!enabled || submitting}>
-          {pending.length ? pending.map((milestone) => <option key={milestone.index} value={milestone.index}>{milestone.index + 1}. {milestone.name}</option>) : <option value="">No pending milestone</option>}
+          {pending.length ? pending.map((milestone) => <option key={milestone.index} value={milestone.index}>{milestone.index + 1}. {milestone.name} · {formatUsdc(milestone.amount)}</option>) : <option value="">No pending milestone</option>}
         </select>
         <input aria-label="Proof hash" placeholder="IPFS proof hash (ipfs://...)" value={proofHash} onChange={(event) => setProofHash(event.target.value)} maxLength={256} disabled={!enabled || submitting} required />
         <button className="primary-button" disabled={!enabled || submitting || !proofHash.trim()}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{submitting ? "Signing" : "Sign & submit"}</button>

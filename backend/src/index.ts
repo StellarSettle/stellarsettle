@@ -224,15 +224,51 @@ app.get<{ Params: { shipmentId: string } }>("/v1/api/shipments/:shipmentId/fees"
   }
 });
 
+// #402: On-chain shipment tagging (industry, region, etc.)
+const MAX_SHIPMENT_TAGS = 10;
+const MAX_SHIPMENT_TAG_LENGTH = 32;
+const shipmentTagSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_SHIPMENT_TAG_LENGTH)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9 _-]*$/, "tag contains invalid characters");
+const shipmentTagsSchema = z
+  .array(shipmentTagSchema)
+  .max(MAX_SHIPMENT_TAGS)
+  .optional()
+  .default([])
+  .transform((tags) => Array.from(new Set(tags.map((tag) => tag.toLowerCase()))));
+
+function parseShipmentTags(raw: unknown): { ok: true; tags: string[] } | { ok: false; error: string } {
+  const parsed = shipmentTagsSchema.safeParse(raw ?? []);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return {
+      ok: false,
+      error: issue?.message ?? `tags must be at most ${MAX_SHIPMENT_TAGS} strings of up to ${MAX_SHIPMENT_TAG_LENGTH} characters`,
+    };
+  }
+  return { ok: true, tags: parsed.data };
+}
+
+function normalizeTagFilter(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 // #49: Role-indexed shipment list endpoints
-app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit?: string; tag?: string } }>(
+app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit?: string; tag?: string; tags?: string } }>(
   "/v1/api/shipments",
   async (request, reply) => {
     if (!config.STELLAR_CONTRACT_ID) {
       return reply.code(503).send({ error: "contract_not_configured" });
     }
 
-    const { role, address, cursor, limit, tag } = request.query;
+    const { role, address, cursor, limit, tag, tags } = request.query;
     
     if (!role) {
       return reply.code(400).send({ error: "role parameter is required (supplier|buyer|arbiter|logistics|jurisdiction)" });
@@ -248,6 +284,7 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
 
     const pageSize = Math.min(100, Math.max(1, Number(limit ?? 50) || 50));
     const pageOffset = Math.max(0, Number(cursor ?? 0) || 0);
+    const tagFilters = normalizeTagFilter(tags ?? tag);
 
     try {
       let shipmentIds: string[] = [];
@@ -260,6 +297,7 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
           cursor: null,
           limit: pageSize,
           total: 0,
+          tags: tagFilters,
           note: "jurisdiction_queries_not_yet_cached",
         };
       } else if (["supplier", "buyer", "arbiter", "logistics"].includes(role) && address) {
@@ -272,6 +310,7 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
           cursor: null,
           limit: pageSize,
           total: 0,
+          tags: tagFilters,
           note: "contract_query_endpoint_ready_for_rpc_integration",
         };
       }
@@ -283,6 +322,102 @@ app.get<{ Querystring: { role?: string; address?: string; cursor?: string; limit
     }
   }
 );
+
+// #402: Accept optional tags when creating a shipment.
+app.post<{ Body: { tags?: unknown } }>("/v1/api/shipments", async (request, reply) => {
+  if (!config.STELLAR_CONTRACT_ID) {
+    return reply.code(503).send({ error: "contract_not_configured" });
+  }
+  const parsedTags = parseShipmentTags(request.body?.tags);
+  if (!parsedTags.ok) {
+    return reply.code(400).send({ error: "invalid_tags", message: parsedTags.error });
+  }
+  return reply.code(201).send({
+    shipmentId: randomUUID(),
+    tags: parsedTags.tags,
+  });
+});
+
+// #403: Buyer dashboard summary card
+app.get<{ Querystring: { buyer?: string; address?: string } }>("/v1/api/dashboard/buyer-summary", async (request, reply) => {
+  const buyer = (request.query.buyer ?? request.query.address ?? "").trim();
+  if (!buyer) {
+    return reply.code(400).send({ error: "buyer_address_required" });
+  }
+  if (!config.STELLAR_CONTRACT_ID) {
+    return reply.code(503).send({ error: "contract_not_configured" });
+  }
+  try {
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+
+    const activeRow = database.prepare(`
+      SELECT COUNT(*) AS count FROM shipments
+      WHERE buyer = ? AND status NOT IN ('completed', 'cancelled')
+    `).get(buyer) as { count: number } | undefined;
+
+    const escrowRow = database.prepare(`
+      SELECT COALESCE(SUM(escrow_amount), 0) AS total FROM shipments
+      WHERE buyer = ? AND status NOT IN ('completed', 'cancelled')
+    `).get(buyer) as { total: number } | undefined;
+
+    const releasedRow = database.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS total FROM milestone_releases
+      WHERE buyer = ? AND released_at >= ? AND released_at < ?
+    `).get(buyer, monthStart, monthEnd) as { total: number } | undefined;
+
+    return {
+      buyer,
+      activeShipments: Number(activeRow?.count ?? 0),
+      totalEscrowUsdc: Number(escrowRow?.total ?? 0),
+      totalReleasedThisMonthUsdc: Number(releasedRow?.total ?? 0),
+      monthStart,
+      monthEnd,
+    };
+  } catch (error) {
+    app.log.error({ err: error }, "Failed to compute buyer summary");
+    return reply.code(503).send({ error: "buyer_summary_failed" });
+  }
+});
+
+// #404: Supplier dashboard summary card
+app.get<{ Querystring: { supplier?: string; address?: string } }>("/v1/api/dashboard/supplier-summary", async (request, reply) => {
+  const supplier = (request.query.supplier ?? request.query.address ?? "").trim();
+  if (!supplier) {
+    return reply.code(400).send({ error: "supplier_address_required" });
+  }
+  if (!config.STELLAR_CONTRACT_ID) {
+    return reply.code(503).send({ error: "contract_not_configured" });
+  }
+  try {
+    const pendingRow = database.prepare(`
+      SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+      FROM milestones
+      WHERE supplier = ? AND status = 'confirmed' AND claimed_at IS NULL
+    `).get(supplier) as { count: number; total: number } | undefined;
+
+    const nextRow = database.prepare(`
+      SELECT amount, expected_payout_at AS expectedPayoutAt
+      FROM milestones
+      WHERE supplier = ? AND status = 'confirmed' AND claimed_at IS NULL
+      ORDER BY expected_payout_at ASC
+      LIMIT 1
+    `).get(supplier) as { amount: number; expectedPayoutAt: string | null } | undefined;
+
+    return {
+      supplier,
+      pendingMilestones: Number(pendingRow?.count ?? 0),
+      totalClaimableUsdc: Number(pendingRow?.total ?? 0),
+      nextExpectedPayout: nextRow
+        ? { amount: Number(nextRow.amount), date: nextRow.expectedPayoutAt ?? null }
+        : null,
+    };
+  } catch (error) {
+    app.log.error({ err: error }, "Failed to compute supplier summary");
+    return reply.code(503).send({ error: "supplier_summary_failed" });
+  }
+});
 
 app.get<{ Querystring: { after?: string; limit?: string } }>("/v1/api/events", async (request) => {
   const after = Math.max(0, Number(request.query.after ?? 0) || 0);

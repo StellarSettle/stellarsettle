@@ -48,4 +48,13 @@ pub enum Error {
     /// A dispute has already been opened for the milestone.
     /// Raised by: `partial_dispute`.
     DisputeAlreadyOpen = 12,
+    /// More tags were supplied than the configured maximum.
+    /// Raised by: shipment creation/update entry points validating `tags`.
+    TooManyTags = 13,
+    /// A supplied tag exceeds the maximum allowed length.
+    /// Raised by: shipment creation/update entry points validating `tags`.
+    TagTooLong = 14,
+    /// A supplied tag is empty.
+    /// Raised by: shipment creation/update entry points validating `tags`.
+    EmptyTag = 15,
 }

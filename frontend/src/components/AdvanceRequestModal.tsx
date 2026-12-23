@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { requestAdvancePayment } from '../api/contracts';
 import { useWallet } from '../hooks/useWallet';
+import { formatUsdc } from '../lib/format';
 
 interface AdvanceRequestModalProps {
   isOpen: boolean;
@@ -11,9 +12,6 @@ interface AdvanceRequestModalProps {
   currency?: string;
   onSubmitted?: (milestoneId: string) => void;
 }
-
-const formatAmount = (value: number): string =>
-  Number.isFinite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 7 }) : '0';
 
 export default function AdvanceRequestModal({
   isOpen,
@@ -49,7 +47,7 @@ export default function AdvanceRequestModal({
     if (Number.isNaN(parsedAmount)) return 'Enter a valid amount.';
     if (parsedAmount <= 0) return 'Amount must be greater than zero.';
     if (parsedAmount > maxAdvance) {
-      return `Amount cannot exceed the contract maximum of ${formatAmount(maxAdvance)} ${currency}.`;
+      return `Amount cannot exceed the contract maximum of ${formatUsdc(maxAdvance, currency)}.`;
     }
     return null;
   }, [amount, parsedAmount, maxAdvance, currency]);
@@ -105,7 +103,7 @@ export default function AdvanceRequestModal({
         <form onSubmit={handleSubmit} className="modal-body">
           <p className="modal-hint">
             Request an advance against milestone <strong>{milestoneId}</strong>. The maximum you can
-            request is {formatAmount(maxAdvance)} {currency}.
+            request is {formatUsdc(maxAdvance, currency)}.
           </p>
 
           <label className="form-field" htmlFor="advance-amount">

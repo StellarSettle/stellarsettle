@@ -95,6 +95,8 @@ pub enum DataKey {
     V1PartialDisputeAmount(String, u32),
     /// Undisputed (remaining) amount for a partial dispute on a milestone.
     V1PartialDisputeUndisputedAmount(String, u32),
+    /// Optional categorisation tags for a shipment (#402).
+    V1ShipmentTags(String),
 }
 
 // ============================================================
@@ -128,6 +130,45 @@ pub fn extend_shipment_ttl(env: &Env, shipment_id: &String) {
             .persistent()
             .extend_ttl(&key, TTL_INITIAL_LEDGERS, TTL_MAX_LEDGERS);
     }
+}
+
+// ============================================================
+// SHIPMENT TAGS (#402)
+// ============================================================
+
+/// Read the categorisation tags for a shipment.
+///
+/// Tags are stored under a dedicated key so that shipments created before
+/// issue #402 (which have no tags entry) transparently default to an empty
+/// vector.
+pub fn get_shipment_tags(env: &Env, shipment_id: &String) -> Vec<String> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::V1ShipmentTags(shipment_id.clone()))
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+/// Persist the categorisation tags for a shipment.
+///
+/// Passing an empty vector removes the key entirely so that untagged
+/// shipments do not consume storage rent.
+pub fn set_shipment_tags(env: &Env, shipment_id: &String, tags: &Vec<String>) {
+    let key = DataKey::V1ShipmentTags(shipment_id.clone());
+    if tags.is_empty() {
+        env.storage().persistent().remove(&key);
+        return;
+    }
+    env.storage().persistent().set(&key, tags);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_INITIAL_LEDGERS, TTL_MAX_LEDGERS);
+}
+
+/// Remove the tags entry for a shipment (used when a shipment is deleted).
+pub fn remove_shipment_tags(env: &Env, shipment_id: &String) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::V1ShipmentTags(shipment_id.clone()));
 }
 
 // ============================================================
@@ -725,4 +766,26 @@ pub fn migrate_v1_to_v2(_env: &Env) {
     //         env.storage().persistent().remove(&DataKey::V1Shipment(id));
     //     }
     // }
+}
+
+/// Backfill the `tags` field for shipments created before issue #402.
+///
+/// Existing records have no `V1ShipmentTags` entry, so [`get_shipment_tags`]
+/// already returns an empty vector for them. This helper materialises the
+/// default explicitly (and is idempotent) so that any code path reading the
+/// raw key directly observes a consistent value.
+pub fn backfill_shipment_tags(env: &Env) {
+    let ids = get_all_shipments(env);
+    for i in 0..ids.len() {
+        if let Some(id) = ids.get(i) {
+            let key = DataKey::V1ShipmentTags(id.clone());
+            if !env.storage().persistent().has(&key) {
+                let empty: Vec<String> = Vec::new(env);
+                env.storage().persistent().set(&key, &empty);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_INITIAL_LEDGERS, TTL_MAX_LEDGERS);
+            }
+        }
+    }
 }

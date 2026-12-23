@@ -170,5 +170,41 @@
     "resolveError": "Dispute resolution failed.",
     "emptyTitle": "No pending disputes",
     "emptyBody": "Disputes assigned to you will appear here."
+  },
+  "tags": {
+    "label": "Tags",
+    "placeholder": "Add a tag (e.g. industry, region)",
+    "add": "Add tag",
+    "remove": "Remove tag {{tag}}",
+    "maxCount": "Up to {{count}} tags allowed",
+    "maxLength": "Tags must be {{count}} characters or fewer",
+    "duplicate": "Tag already added",
+    "filterLabel": "Filter by tag",
+    "filterAll": "All tags",
+    "filterClear": "Clear tag filter",
+    "empty": "No tags"
+  },
+  "buyerSummary": {
+    "title": "Escrow summary",
+    "subtitle": "Your capital exposure at a glance.",
+    "activeShipments": "Active shipments",
+    "inEscrow": "USDC in escrow",
+    "releasedThisMonth": "USDC released this month",
+    "loading": "--",
+    "error": "Could not load summary."
+  },
+  "supplierSummary": {
+    "title": "Pending payouts",
+    "subtitle": "Amounts owed to you across confirmed milestones.",
+    "pendingMilestones": "Confirmed milestones pending claim",
+    "claimable": "Total claimable USDC",
+    "nextPayout": "Next expected payout",
+    "claimPayout": "Claim payout",
+    "claiming": "Claiming…",
+    "claimed": "Payout claimed · {{hash}}…",
+    "claimError": "Could not claim payout.",
+    "noPayouts": "No payouts pending",
+    "loading": "--",
+    "error": "Could not load pending payouts."
   }
 }

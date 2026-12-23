@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, Check, LoaderCircle, X } from "lucide-react";
 import { approveExtension, denyExtension, getExtensionState, requestExtension, type ExtensionState } from "../lib/stellar";
+import { formatUsdc } from "../lib/format";
 import { errorMessage, isBuyer, isSupplier, shortHash, type ShipmentActionProps } from "./shared";
 
 export function ExtensionWorkflow({ wallet, shipment, onUpdated, onError, onNotice }: ShipmentActionProps) {
@@ -79,6 +80,7 @@ export function ExtensionWorkflow({ wallet, shipment, onUpdated, onError, onNoti
             <li className="milestone-row" key={state.milestoneIndex}>
               <span className="milestone-copy">
                 <strong>{state.milestoneIndex + 1}. {milestone?.name}</strong>
+                {milestone?.amount != null && <small>{formatUsdc(milestone.amount)}</small>}
                 <small>{state.deadline ? `Deadline ledger ${state.deadline.toLocaleString()}` : "No deadline set"}</small>
                 {state.pending && <small className="pending-note">Pending: +{state.pending.extraLedgers.toLocaleString()} ledgers{state.pending.reason ? ` · “${state.pending.reason}”` : ""}</small>}
               </span>

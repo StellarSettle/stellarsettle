@@ -83,3 +83,9 @@ pub const DEFAULT_MAX_SUMMARY_BATCH: u32 = 50;
 /// Maximum entries retained in a per-address dispute history (#577), ring-buffer
 /// style like `SHIPMENT_AUDIT_LOG_MAX_ENTRIES` (oldest dropped on overflow).
 pub const DISPUTE_HISTORY_MAX_ENTRIES: usize = 100;
+
+/// Maximum number of tags a shipment may carry (#402).
+pub const MAX_SHIPMENT_TAGS: u32 = 10;
+
+/// Maximum length (in bytes) of a single shipment tag (#402).
+pub const MAX_TAG_LENGTH: u32 = 32;

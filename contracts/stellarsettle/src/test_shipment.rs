@@ -384,3 +384,138 @@ fn test_cancel_zero_confirmed() {
     );
     assert_eq!(token_client.balance(&t.buyer), before);
 }
+
+// ============================================================
+// SHIPMENT TAGGING TESTS
+// ============================================================
+
+#[test]
+fn test_shipment_tags_default_empty() {
+    let t = setup();
+    let client = StellarSettleContractClient::new(&t.env, &t.contract_id);
+
+    let shipment_id = String::from_str(&t.env, "SHIP-NO-TAGS");
+    create_standard_shipment(
+        &client,
+        &t.env,
+        &shipment_id,
+        &t.buyer,
+        &t.supplier,
+        &t.logistics,
+        &t.arbiter,
+        &t.token_id,
+        1_000_000_000,
+    );
+
+    let shipment = client.get_shipment(&shipment_id);
+    assert_eq!(shipment.tags.len(), 0);
+}
+
+#[test]
+fn test_shipment_tags_stored_and_returned() {
+    let t = setup();
+    let client = StellarSettleContractClient::new(&t.env, &t.contract_id);
+
+    let shipment_id = String::from_str(&t.env, "SHIP-WITH-TAGS");
+    let tags = vec![
+        &t.env,
+        String::from_str(&t.env, "electronics"),
+        String::from_str(&t.env, "eu-region"),
+    ];
+
+    let mut options = default_options(&t.env);
+    options.tags = tags.clone();
+
+    client.create_shipment(
+        &shipment_id,
+        &single_buyer_vec(&t.env, &t.buyer),
+        &t.supplier,
+        &t.logistics,
+        &t.arbiter,
+        &t.token_id,
+        &1_000_000_000,
+        &default_milestones(&t.env),
+        &options,
+    );
+
+    let shipment = client.get_shipment(&shipment_id);
+    assert_eq!(shipment.tags.len(), 2);
+    assert_eq!(shipment.tags.get(0).unwrap(), String::from_str(&t.env, "electronics"));
+    assert_eq!(shipment.tags.get(1).unwrap(), String::from_str(&t.env, "eu-region"));
+}
+
+#[test]
+#[should_panic(expected = "too many tags")]
+fn test_shipment_tags_exceed_max_count() {
+    let t = setup();
+    let client = StellarSettleContractClient::new(&t.env, &t.contract_id);
+
+    let mut tags = vec![&t.env];
+    for i in 0..(MAX_SHIPMENT_TAGS + 1) {
+        tags.push_back(String::from_str(&t.env, "tag"));
+        let _ = i;
+    }
+
+    let mut options = default_options(&t.env);
+    options.tags = tags;
+
+    client.create_shipment(
+        &String::from_str(&t.env, "SHIP-TOO-MANY-TAGS"),
+        &single_buyer_vec(&t.env, &t.buyer),
+        &t.supplier,
+        &t.logistics,
+        &t.arbiter,
+        &t.token_id,
+        &1_000_000_000,
+        &default_milestones(&t.env),
+        &options,
+    );
+}
+
+#[test]
+#[should_panic(expected = "tag too long")]
+fn test_shipment_tag_exceeds_max_length() {
+    let t = setup();
+    let client = StellarSettleContractClient::new(&t.env, &t.contract_id);
+
+    let long_tag = String::from_str(&t.env, &std::string::String::from_utf8(
+        std::vec![b'a'; (MAX_TAG_LENGTH + 1) as usize],
+    ).unwrap());
+
+    let mut options = default_options(&t.env);
+    options.tags = vec![&t.env, long_tag];
+
+    client.create_shipment(
+        &String::from_str(&t.env, "SHIP-LONG-TAG"),
+        &single_buyer_vec(&t.env, &t.buyer),
+        &t.supplier,
+        &t.logistics,
+        &t.arbiter,
+        &t.token_id,
+        &1_000_000_000,
+        &default_milestones(&t.env),
+        &options,
+    );
+}
+
+#[test]
+#[should_panic(expected = "tag cannot be empty")]
+fn test_shipment_empty_tag_rejected() {
+    let t = setup();
+    let client = StellarSettleContractClient::new(&t.env, &t.contract_id);
+
+    let mut options = default_options(&t.env);
+    options.tags = vec![&t.env, String::from_str(&t.env, "")];
+
+    client.create_shipment(
+        &String::from_str(&t.env, "SHIP-EMPTY-TAG"),
+        &single_buyer_vec(&t.env, &t.buyer),
+        &t.supplier,
+        &t.logistics,
+        &t.arbiter,
+        &t.token_id,
+        &1_000_000_000,
+        &default_milestones(&t.env),
+        &options,
+    );
+}

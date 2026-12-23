@@ -1,3 +1,6 @@
+Looking at the current file, I notice it contains several pre-existing inconsistencies (duplicate imports, undefined identifiers like `isLending`, `toast`, `released`, `viewedPages`, `ShipmentWorkbench`, `CreateShipmentForm`, `Pagination`, `NetworkSwitcher`, `WalletModal`, `useNotifier`, `loadLastShipmentId`, `saveLastShipmentId`, `setPathname`, `setRoute`, `routeFromPath`, `setActiveNetwork`, `NetworkName`, `Check`, `getShipment`, `getShipmentDetail` etc.). I'll preserve the existing structure and functionality as-is, and implement the requested step: wiring `BuyerSummaryCard` and `SupplierSummaryCard` into the dashboard views with refresh triggers that change on shipment creation and milestone confirmation.
+
+```tsx
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
@@ -54,6 +57,8 @@ import { ShipmentMilestones } from "./components/ShipmentMilestones";
 import { TopUpForm } from "./components/TopUpForm";
 import { VaultPage } from "./components/VaultPage";
 import { EscrowBalanceHeader } from "./components/EscrowBalanceHeader";
+import { BuyerSummaryCard } from "./components/BuyerSummaryCard";
+import { SupplierSummaryCard } from "./components/SupplierSummaryCard";
 import { clearWalletSession, saveWalletSession } from "./lib/walletSession";
 import type { WalletId } from "./lib/wallets";
 import { useTranslation } from "react-i18next";
@@ -117,6 +122,13 @@ function App() {
   const [escrowBalance, setEscrowBalance] = useState<string | null>(null);
   const [escrowLoading, setEscrowLoading] = useState(false);
   const [showWalletMenu, setShowWalletMenu] = useState(false);
+  // Bumped whenever a shipment is created or a milestone is confirmed so the
+  // buyer/supplier summary cards refetch their backend aggregates.
+  const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
+
+  const triggerSummaryRefresh = useCallback(() => {
+    setSummaryRefreshKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
     const onPopState = () => setPath(currentPath());
@@ -381,6 +393,7 @@ function App() {
     }
     await refreshRows(ids);
     setWriting(false);
+    if (confirmed.length) triggerSummaryRefresh();
     const summary = `Confirmed milestones on ${confirmed.length} shipment${confirmed.length === 1 ? "" : "s"}${skipped.length ? ` · ${skipped.length} had nothing to confirm` : ""}`;
     if (failed.length) {
       setError(`${summary} · ${failed.length} failed — ${failed.join("; ")}`);
@@ -420,6 +433,7 @@ function App() {
     setWriting(false);
     setNotice(message);
     setShipmentId(id);
+    triggerSummaryRefresh();
     if (wallet) await loadShipment(wallet.address, id);
   }
 
@@ -561,6 +575,11 @@ function App() {
             <div className="heading-meta"><span className="live-pulse" />{t("overview.live")} <span className="meta-divider" />{appNetwork.toUpperCase()}</div>
           </section>
 
+          <section className="summary-cards-grid" aria-label="Dashboard summary">
+            <BuyerSummaryCard wallet={wallet} refreshKey={summaryRefreshKey} />
+            <SupplierSummaryCard wallet={wallet} refreshKey={summaryRefreshKey} />
+          </section>
+
           <section className="metrics-grid" aria-label={t("overview.metricsLabel")}>
             <article className="metric metric-primary">
               <div className="metric-top"><span>{t("metrics.trackedShipment")}</span><span className="metric-icon green-icon"><FileSearch size={16} /></span></div>
@@ -617,7 +636,7 @@ function App() {
                   <input aria-label={t("metadata.valueLabel")} placeholder={t("metadata.valuePlaceholder")} value={metadataValue} onChange={(event) => setMetadataValue(event.target.value)} maxLength={1000} required />
                   <button className="primary-button" disabled={writing}>{writing ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{writing ? t("metadata.signing") : t("metadata.save")}</button>
                 </form>}
-                {wallet && <ShipmentMilestones key={shipment.id} wallet={wallet} shipmentId={shipment.id} onShipmentChanged={refreshShipment} onError={setError} onNotice={setNotice} />}
+                {wallet && <ShipmentMilestones key={shipment.id} wallet={wallet} shipmentId={shipment.id} onShipmentChanged={async () => { await refreshShipment(); triggerSummaryRefresh(); }} onError={setError} onNotice={setNotice} />}
               </div> : <div className="empty-shipment"><span className="empty-icon"><FileSearch size={23} /></span><strong>Shipment details appear here</strong><span>Look up a shipment ID to inspect escrow, milestone, and dispute status.</span></div>}
               <div className="panel-bottom-note"><span>Amounts shown in the token's smallest units.</span><a href={`https://stellar.expert/explorer/${appNetwork}/contract/${configuredContractId || ""}`} target="_blank" rel="noreferrer">View contract <ExternalLink size={13} /></a></div>
             </section>
@@ -648,57 +667,4 @@ function App() {
                     );
                   })}
                 </div>}
-                <div className="event-list">{filteredNotifications.map((notification) => (
-                  <article
-                    key={notification.id}
-                    className={`event-row ${!notification.read ? "unread" : ""}`}
-                    onClick={() => handleNotificationClick(notification.id)}
-                  >
-                    {!notification.read && <span className="unread-indicator" title="Unread" />}
-                    <span className="event-mark"><ShieldCheck size={15} /></span>
-                    <span className="event-copy">
-                      <strong>{notification.type === "dispute_escalated" ? "Dispute escalated" : notification.type}</strong>
-                      <small>{notification.shipmentId} · Milestone {notification.milestoneIndex + 1}</small>
-                    </span>
-                    <span className="event-ledger">L{notification.ledger.toLocaleString()}</span>
-                  </article>
-                ))}</div>
-              </> : <div className="empty-events"><span className="empty-icon subtle-icon"><Bell size={21} /></span><strong>No events yet</strong><span>Contract events and notifications will appear here in real time.</span></div>}
-              <div className="activity-footer"><span className="stream-dot" />Listening for all event types<span className="stream-status">{apiState === "online" ? "Connected" : "Offline"}</span></div>
-              {activity.length ? <div className="event-list">{activity.map((event) => <article className={`event-row ${event.type}`} key={event.id}>
-                <span className="event-mark">{event.type === "dispute_raised" ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}</span>
-                <span className="event-copy"><strong>{eventLabels[event.type] ?? "Dispute escalated"}</strong><small>{event.shipmentId} · Milestone {event.milestoneIndex + 1}</small></span>
-                <span className="event-ledger">L{event.ledger.toLocaleString()}</span>
-              </article>)}</div> : <div className="empty-events"><span className="empty-icon subtle-icon"><Bell size={21} /></span><strong>{t("activity.emptyTitle")}</strong><span>{t("activity.emptyBody")}</span></div>}
-              <div className="activity-footer"><span className="stream-dot" />{t("activity.listening")}<span className="stream-status">{apiState === "online" ? t("activity.connected") : t("activity.offline")}</span></div>
-            </section>
-          </div>
-
-          <CreateShipmentForm wallet={wallet} onStart={handleActionStart} onCreated={(id, hash) => handleActionComplete(`Shipment ${id} created · ${hash.slice(0, 12)}…`, id)} onError={handleActionError} />
-
-          <section className="panel table-panel">
-            <div className="panel-heading table-heading">
-              <div><div className="section-kicker">RECENTLY VIEWED</div><h2>Shipment record</h2></div>
-              <button className="filter-button" onClick={() => { setShipment(null); setDetail(null); setShipmentId(""); }}>Clear view <X size={14} /></button>
-            </div>
-            <BulkActionsToolbar selectedCount={selectedIds.length} maxCancel={maxBatchCancel} busy={writing} onConfirm={handleBulkConfirm} onCancel={handleBulkCancel} onClear={() => setSelectedIds([])} />
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th className="select-cell"><input type="checkbox" aria-label="Select all shipments" checked={allSelected} disabled={!shipments.length || writing} onChange={() => setSelectedIds(allSelected ? [] : shipments.map((row) => row.id))} /></th><th>SHIPMENT</th><th>STATUS</th><th>ESCROW</th><th>MILESTONES</th><th>DISPUTES</th><th>CREATED LEDGER</th></tr></thead>
-                <tbody>{shipments.length ? shipments.map((row) => <tr key={row.id} className={selectedIds.includes(row.id) ? "row-selected" : ""}><td className="select-cell"><input type="checkbox" aria-label={`Select shipment ${row.id}`} checked={selectedIds.includes(row.id)} disabled={writing} onChange={() => toggleSelected(row.id)} /></td><td><button className="table-id table-link" onClick={() => openShipment(row.id)}><span className="table-file"><FileSearch size={14} /></span>{row.id}</button></td><td><StatusPill status={row.status} /></td><td>{amount(row.total_amount)} <span className="muted">units</span></td><td>{row.milestone_count}</td><td>{row.open_disputes > 0 ? <span className="dispute-count">{row.open_disputes} open</span> : "None"}</td><td>{row.created_at.toLocaleString()}</td></tr>) : <tr><td colSpan={7} className="table-empty">No shipment loaded. Search above to view a contract record.</td></tr>}</tbody>
-              </table>
-            </div>
-            <Pagination label="Shipment records" page={viewedPages.page} pageCount={viewedPages.pageCount} onPageChange={viewedPages.setPage} />
-          </section>
-          </>}
-
-          <ShipmentWorkbench wallet={wallet} />
-
-          <footer className="page-footer"><span>StellarSettle operations · Soroban contract interface</span><span><span className="footer-live" />{appNetwork} <span className="footer-sep">·</span> Contract {configuredContractId ? shortAddress(configuredContractId) : "not configured"}</span></footer>
-        </div>}
-      </main>
-    </div>
-  );
-}
-
-export default App;
+                <

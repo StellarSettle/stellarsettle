@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, LoaderCircle, PiggyBank, RefreshCw, WalletCards } from "lucide-react";
 import { getVaultBalance, vaultDeposit, vaultWithdraw, type Wallet } from "../lib/stellar";
-import { amount, errorMessage, isPositiveAmount } from "../lib/format";
+import { errorMessage, formatUsdc, isPositiveAmount } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -86,7 +86,7 @@ export function VaultPage({ wallet, defaultToken = "", onConnect, onError, onNot
           <span className="metric-icon green-icon"><PiggyBank size={16} /></span>
           <span>
             <small>AVAILABLE BALANCE</small>
-            <strong data-testid="vault-balance">{loading && balance === null ? <LoaderCircle className="spin" size={16} /> : balance !== null ? amount(balance) : "—"}</strong>
+            <strong data-testid="vault-balance">{loading && balance === null ? <LoaderCircle className="spin" size={16} /> : balance !== null ? formatUsdc(balance) : "—"}</strong>
             <small>{validToken ? "base units" : "Enter a token contract to load"}</small>
           </span>
         </div>

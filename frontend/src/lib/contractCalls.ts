@@ -14,6 +14,32 @@ export const scAddr = (value: string) => nativeToScVal(value, { type: "address" 
 export const scU32 = (value: number) => nativeToScVal(value, { type: "u32" });
 export const scI128 = (value: bigint | number | string) => nativeToScVal(BigInt(value), { type: "i128" });
 export const scNone = () => xdr.ScVal.scvVoid();
+export const scStrVec = (values: string[]) =>
+  xdr.ScVal.scvVec(values.map((value) => scStr(value)));
+
+// Tag limits mirrored from the contract so the UI can validate before submitting.
+export const MAX_TAG_COUNT = 8;
+export const MAX_TAG_LENGTH = 32;
+
+// Normalises user-entered tags: trims, drops blanks, de-duplicates and enforces limits.
+export function normalizeTags(tags: string[] | undefined): string[] {
+  if (!tags) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim();
+    if (!tag || seen.has(tag)) continue;
+    if (tag.length > MAX_TAG_LENGTH) {
+      throw new ContractCallError("TAG_TOO_LONG", `Tags must be at most ${MAX_TAG_LENGTH} characters.`);
+    }
+    seen.add(tag);
+    result.push(tag);
+    if (result.length > MAX_TAG_COUNT) {
+      throw new ContractCallError("TOO_MANY_TAGS", `At most ${MAX_TAG_COUNT} tags are allowed.`);
+    }
+  }
+  return result;
+}
 
 function contract(): Contract {
   if (!contractId) throw new Error("Set VITE_STELLAR_CONTRACT_ID in frontend/.env.local first.");
@@ -95,6 +121,41 @@ export async function invokeContract(
     callbacks,
     "PENDING_TIMEOUT",
     `Transaction ${submitted.hash} is still pending. Check it on Stellar Expert.`,
+  );
+}
+
+// Creates a shipment, optionally attaching categorisation tags (industry, region, ...).
+export async function createShipment(
+  wallet: Wallet,
+  args: {
+    shipmentId: string | number;
+    supplier: string;
+    amount: bigint | number | string;
+    tags?: string[];
+  },
+  callbacks?: InvokeCallbacks,
+): Promise<string> {
+  const tags = normalizeTags(args.tags);
+  return invokeContract(
+    wallet,
+    "create_shipment",
+    [scStr(String(args.shipmentId)), scAddr(args.supplier), scI128(args.amount), scStrVec(tags)],
+    callbacks,
+  );
+}
+
+// Claims the payout for a confirmed milestone on behalf of the supplier.
+export async function claimPayout(
+  wallet: Wallet,
+  shipmentId: string | number,
+  milestoneIndex: number,
+  callbacks?: InvokeCallbacks,
+): Promise<string> {
+  return invokeContract(
+    wallet,
+    "claim_payout",
+    [scStr(String(shipmentId)), scU32(milestoneIndex)],
+    callbacks,
   );
 }
 

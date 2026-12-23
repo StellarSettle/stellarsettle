@@ -3,6 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { getShipmentSummary, type Shipment, type Wallet } from "../lib/stellar";
 import { invokeContract, scAddr, scI128, scStr } from "../lib/contractCalls";
 import { TRANSFER_METHODS, validateDelegate, validateTransfer, type TransferRole } from "../lib/partyTransfer";
+import { formatUsdc } from "../lib/format";
 import "./PartyTransferPanel.css";
 
 export function PartyTransferPanel({ wallet }: { wallet: Wallet | null }) {
@@ -56,6 +57,8 @@ export function PartyTransferPanel({ wallet }: { wallet: Wallet | null }) {
     void run(() => invokeContract(wallet, "authorize_delegate", [scAddr(wallet.address), scStr(shipmentId.trim()), scAddr(delegate.trim()), scI128(cap.trim())]), "Delegate authorized");
   }
 
+  const capPreview = cap.trim() && Number.isFinite(Number(cap.trim())) ? formatUsdc(cap.trim()) : "";
+
   return (
     <section className="panel party-transfer" aria-label="Shipment settings">
       <div className="panel-heading"><div><div className="section-kicker">SETTINGS</div><h2>Party transfer and delegates</h2></div></div>
@@ -80,6 +83,7 @@ export function PartyTransferPanel({ wallet }: { wallet: Wallet | null }) {
         <strong>Delegates (buyer only)</strong>
         <input aria-label="Delegate address" placeholder="Delegate address (G...)" value={delegate} onChange={(event) => setDelegate(event.target.value)} />
         <input aria-label="Per-transaction cap" placeholder="Per-transaction cap (base units)" value={cap} onChange={(event) => setCap(event.target.value)} />
+        {capPreview && <p className="pt-note">Cap: {capPreview}</p>}
         <div className="pt-row">
           <button className="primary-button" disabled={!wallet || busy || !shipmentId.trim()}>Authorize</button>
           <button type="button" className="text-button" disabled={!wallet || busy || !shipmentId.trim()} onClick={() => wallet && void run(() => invokeContract(wallet, "revoke_delegate", [scAddr(wallet.address), scStr(shipmentId.trim())]), "Delegate revoked")}>Revoke</button>

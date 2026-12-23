@@ -3,6 +3,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { confirmMilestone } from "../lib/stellar";
 import { errorMessage, isBuyer, shortHash, statusLabel, type ShipmentActionProps } from "./shared";
 import { stellarExpertTransactionUrl } from "../lib/explorer";
+import { formatUsdc } from "../lib/format";
 
 export function MilestoneConfirmation({ wallet, shipment, onUpdated, onError, onNotice }: ShipmentActionProps) {
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -34,7 +35,7 @@ export function MilestoneConfirmation({ wallet, shipment, onUpdated, onError, on
       </div>
       {shipment.milestones.length ? <ul className="milestone-list">{shipment.milestones.map((milestone, index) => (
         <li className="milestone-row" key={`${milestone.name}-${index}`}>
-          <span className="milestone-copy"><strong>{index + 1}. {milestone.name}</strong><small>{milestone.payment_percent}% of escrow</small></span>
+          <span className="milestone-copy"><strong>{index + 1}. {milestone.name}</strong><small>{milestone.payment_percent}% of escrow{typeof milestone.amount === "number" ? ` · ${formatUsdc(milestone.amount)}` : ""}</small></span>
           <span className={`status-pill ${milestone.status.toLowerCase()}`}><span />{statusLabel(milestone.status)}</span>
           {buyer && milestone.status === "ProofSubmitted" && (
             <button className="primary-button" disabled={confirming !== null} onClick={() => handleConfirm(index)}>

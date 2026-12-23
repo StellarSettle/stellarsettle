@@ -1,5 +1,6 @@
 import "./OraclePrice.css";
 import { DEFAULT_STALE_LEDGER_THRESHOLD, isPriceStale, ledgerAge } from "../lib/oracleStaleness";
+import { formatUsdc } from "../lib/format";
 
 type Props = {
   price: number | null;
@@ -22,7 +23,7 @@ export function OraclePrice({
   const stale = isPriceStale(currentLedger, lastUpdateLedger, staleThreshold);
   return (
     <section className="oracle-price" aria-label="Oracle price">
-      <p>Collateral price: <strong>{price}</strong></p>
+      <p>Collateral price: <strong>{formatUsdc(price)}</strong></p>
       <p>Last update ledger: {lastUpdateLedger} ({age} ledgers ago)</p>
       {stale && (
         <p className="oracle-price__stale" role="alert">

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LoaderCircle, ShieldAlert } from "lucide-react";
 import type { Milestone } from "../lib/stellar";
+import { formatUsdc } from "../lib/format";
 
 /** Milestone states the contract accepts in `raise_dispute`. */
 const disputableStatuses = ["ProofSubmitted", "ConfirmedHeld"];
@@ -55,7 +56,7 @@ export function DisputeForm({ milestones, busy, onSubmit }: DisputeFormProps) {
         <input
           type="number"
           aria-label="Disputed amount"
-          placeholder={`Amount to dispute (max ${totalAmount})`}
+          placeholder={`Amount to dispute (max ${formatUsdc(totalAmount)})`}
           value={disputedAmount}
           min={0}
           max={totalAmount}
@@ -66,8 +67,8 @@ export function DisputeForm({ milestones, busy, onSubmit }: DisputeFormProps) {
       )}
       {activeMilestone && (
         <div className="dispute-split" aria-label="Dispute amount split">
-          <span>Disputed: {disputedValid ? parsedDisputed : 0}</span>
-          <span>Undisputed: {undisputedAmount}</span>
+          <span>Disputed: {formatUsdc(disputedValid ? parsedDisputed : 0)}</span>
+          <span>Undisputed: {formatUsdc(undisputedAmount)}</span>
         </div>
       )}
       <textarea aria-label="Dispute reason" placeholder="Why is this proof being disputed?" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={280} required />

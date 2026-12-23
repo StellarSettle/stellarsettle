@@ -5,7 +5,7 @@ import {
   openPartialDisputeWithEvidence,
   type Wallet,
 } from "../lib/stellar";
-import { errorMessage } from "../lib/format";
+import { errorMessage, formatUsdc } from "../lib/format";
 import "./DisputeModal.css";
 
 type Props = {
@@ -25,9 +25,7 @@ type Props = {
 };
 
 function formatAmount(value: number, symbol?: string): string {
-  const rounded = Number.isFinite(value) ? value : 0;
-  const text = rounded.toLocaleString(undefined, { maximumFractionDigits: 7 });
-  return symbol ? `${text} ${symbol}` : text;
+  return formatUsdc(value, symbol);
 }
 
 export function DisputeModal({

@@ -23,3 +23,44 @@ export function statusLabel(status: string) {
 export function isPositiveAmount(value: string) {
   return /^[0-9]+$/.test(value.trim()) && BigInt(value.trim()) > 0n;
 }
+
+/**
+ * Formats a USDC amount using the user's locale, e.g. `1,234,567.89 USDC`.
+ * Accepts numbers, numeric strings, and bigints. Returns `--` for empty input
+ * and falls back to a plain string representation for unparseable values.
+ */
+export function formatUsdc(
+  value?: string | number | bigint | null,
+  locale?: string,
+): string {
+  if (value === undefined || value === null || value === "") return "--";
+
+  let numeric: number;
+  if (typeof value === "bigint") {
+    numeric = Number(value);
+  } else if (typeof value === "number") {
+    numeric = value;
+  } else {
+    const trimmed = value.trim();
+    if (trimmed === "") return "--";
+    numeric = Number(trimmed);
+  }
+
+  if (!Number.isFinite(numeric)) return String(value);
+
+  const resolvedLocale =
+    locale ??
+    (typeof navigator !== "undefined" && navigator.language
+      ? navigator.language
+      : "en-US");
+
+  try {
+    const formatted = new Intl.NumberFormat(resolvedLocale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(numeric);
+    return `${formatted} USDC`;
+  } catch {
+    return `${String(value)} USDC`;
+  }
+}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import type { WarrantyState } from "../lib/stellar";
+import { formatUsdc } from "../lib/format";
 
 type WarrantyPanelProps = {
   warranty: WarrantyState;
@@ -11,14 +12,6 @@ type WarrantyPanelProps = {
   onFile: (evidence: string) => Promise<boolean>;
   onResolve: (refundBuyer: boolean) => Promise<boolean>;
 };
-
-function amount(value: string) {
-  try {
-    return new Intl.NumberFormat("en-US").format(BigInt(value));
-  } catch {
-    return value;
-  }
-}
 
 export function WarrantyPanel({ warranty, shipmentStatus, isBuyer, isArbiter, busy, onFile, onResolve }: WarrantyPanelProps) {
   const [evidence, setEvidence] = useState("");
@@ -41,7 +34,7 @@ export function WarrantyPanel({ warranty, shipmentStatus, isBuyer, isArbiter, bu
         <span className={`status-pill ${warranty.claim ? "disputed" : warranty.resolution ? "completed" : ""}`}><span />Claim: {claimStatus}</span>
       </div>
       <div className="detail-grid compact-grid">
-        <div><span>HOLDBACK</span><strong>{amount(warranty.balance)} <small>units</small></strong></div>
+        <div><span>HOLDBACK</span><strong>{formatUsdc(warranty.balance)}</strong></div>
         <div><span>PERIOD ENDS</span><strong>{warranty.endsAt ? `L${warranty.endsAt.toLocaleString()}` : "Not started"}</strong></div>
         {warranty.claim && <div><span>FILED AT</span><strong>L{warranty.claim.filed_ledger.toLocaleString()}</strong></div>}
         {warranty.resolution && <div><span>OUTCOME</span><strong>{warranty.resolution.outcome === "buyer" ? "Refunded to buyer" : "Dismissed · supplier keeps holdback"}</strong></div>}

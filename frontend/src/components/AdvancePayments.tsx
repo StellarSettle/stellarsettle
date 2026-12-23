@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, HandCoins, LoaderCircle } from "lucide-react";
 import { approveAdvance, getAdvanceRequest, getMaxAdvancePercent, requestAdvance, type AdvanceRequest } from "../lib/stellar";
-import { amount, errorMessage, isBuyer, isSupplier, shortHash, type ShipmentActionProps } from "./shared";
+import { formatUsdc } from "../lib/format";
+import { errorMessage, isBuyer, isSupplier, shortHash, type ShipmentActionProps } from "./shared";
 
 export function AdvancePayments({ wallet, shipment, onUpdated, onError, onNotice }: ShipmentActionProps) {
   const [maxPercent, setMaxPercent] = useState<number | null>(null);
@@ -83,7 +84,7 @@ export function AdvancePayments({ wallet, shipment, onUpdated, onError, onNotice
           <li className="milestone-row" key={request.milestoneIndex}>
             <span className="milestone-copy">
               <strong>{request.milestoneIndex + 1}. {shipment.milestones[request.milestoneIndex]?.name}</strong>
-              <small>{request.approved ? `${amount(request.amountAdvanced)} units advanced` : `${request.requestedPercent}% of milestone payment requested`}</small>
+              <small>{request.approved ? `${formatUsdc(request.amountAdvanced)} advanced` : `${request.requestedPercent}% of milestone payment requested`}</small>
             </span>
             <span className={`status-pill ${request.approved ? "confirmed" : "proofsubmitted"}`}><span />{request.approved ? "Approved" : "Pending"}</span>
             {!request.approved && buyer && active && (

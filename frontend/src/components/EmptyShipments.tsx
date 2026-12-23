@@ -1,5 +1,6 @@
 import React from 'react';
 import { PackageOpen } from 'lucide-react';
+import { formatUsdc } from '../lib/format';
 
 export interface EmptyShipmentsProps {
   /**
@@ -38,6 +39,12 @@ const EmptyShipments: React.FC<EmptyShipmentsProps> = ({ onCreate }) => {
         <p className="max-w-sm text-sm text-gray-500">
           You don&apos;t have any shipments. Create your first shipment to get
           started and track its progress here.
+        </p>
+        <p
+          className="text-xs text-gray-400"
+          data-testid="empty-shipments-amount"
+        >
+          {formatUsdc(0)} in escrow
         </p>
       </div>
 

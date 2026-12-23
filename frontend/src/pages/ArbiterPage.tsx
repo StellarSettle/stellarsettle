@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Gavel, LoaderCircle, RefreshCw, ShieldCheck, WalletCards, X } from "lucide-react";
 import { getArbiterDisputes, resolveDispute, type DisputeEntry, type Wallet } from "../lib/stellar";
+import { formatUsdc } from "../lib/format";
 
 type Props = {
   wallet: Wallet | null;
@@ -65,7 +66,7 @@ export function ArbiterPage({ wallet, onConnect, onError, onNotice }: Props) {
         const key = keyOf(entry);
         return <article className="event-row" key={key}>
           <span className="event-mark"><Gavel size={15} /></span>
-          <span className="event-copy"><strong>{entry.shipment_id}</strong><small>{t("arbiter.milestone", { index: entry.milestone_index + 1 })}</small></span>
+          <span className="event-copy"><strong>{entry.shipment_id}</strong><small>{t("arbiter.milestone", { index: entry.milestone_index + 1 })}</small><small>{formatUsdc(entry.amount)}</small></span>
           <span className="top-actions">
             <button className="primary-button" disabled={resolving !== ""} onClick={() => resolve(entry, true)}>{resolving === key ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}{t("arbiter.approve")}</button>
             <button className="filter-button" disabled={resolving !== ""} onClick={() => resolve(entry, false)}><X size={14} />{t("arbiter.reject")}</button>

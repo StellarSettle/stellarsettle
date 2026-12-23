@@ -1,5 +1,8 @@
 import { apiClient } from './client';
 
+export const MAX_SHIPMENT_TAGS = 10;
+export const MAX_SHIPMENT_TAG_LENGTH = 32;
+
 export interface Shipment {
   id: string;
   trackingNumber: string;
@@ -8,6 +11,31 @@ export interface Shipment {
   destination: string;
   createdAt: string;
   updatedAt: string;
+  tags?: string[];
+}
+
+export interface CreateShipmentInput {
+  trackingNumber?: string;
+  origin: string;
+  destination: string;
+  tags?: string[];
+}
+
+export interface ShipmentListParams {
+  tags?: string[];
+}
+
+export interface BuyerSummary {
+  activeShipments: number;
+  totalEscrowUsdc: string;
+  releasedThisMonthUsdc: string;
+}
+
+export interface SupplierSummary {
+  pendingClaimMilestones: number;
+  totalClaimableUsdc: string;
+  nextExpectedPayoutUsdc?: string | null;
+  nextExpectedPayoutAt?: string | null;
 }
 
 export interface MilestoneAmendment {
@@ -47,8 +75,31 @@ export interface Milestone {
   partialDispute?: PartialDispute | null;
 }
 
-export async function getShipments(): Promise<Shipment[]> {
-  const response = await apiClient.get<Shipment[]>('/shipments');
+export async function getShipments(
+  params?: ShipmentListParams,
+): Promise<Shipment[]> {
+  const response = await apiClient.get<Shipment[]>('/shipments', {
+    params: params?.tags?.length ? { tags: params.tags.join(',') } : undefined,
+  });
+  return response.data;
+}
+
+export async function createShipment(
+  input: CreateShipmentInput,
+): Promise<Shipment> {
+  const response = await apiClient.post<Shipment>('/shipments', input);
+  return response.data;
+}
+
+export async function getBuyerSummary(): Promise<BuyerSummary> {
+  const response = await apiClient.get<BuyerSummary>('/dashboard/buyer/summary');
+  return response.data;
+}
+
+export async function getSupplierSummary(): Promise<SupplierSummary> {
+  const response = await apiClient.get<SupplierSummary>(
+    '/dashboard/supplier/summary',
+  );
   return response.data;
 }
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDownLeft, LoaderCircle } from "lucide-react";
 import { topUpEscrow, type Wallet } from "../lib/stellar";
-import { errorMessage, isPositiveAmount } from "../lib/format";
+import { errorMessage, formatUsdc, isPositiveAmount } from "../lib/format";
 
 type Props = {
   wallet: Wallet;
@@ -36,6 +36,7 @@ export function TopUpForm({ wallet, shipmentId, onToppedUp, onError, onNotice }:
   return (
     <form className="metadata-form action-form" onSubmit={handleSubmit}>
       <input aria-label="Top-up amount" inputMode="numeric" pattern="[0-9]+" placeholder="Additional escrow amount" value={value} onChange={(event) => setValue(event.target.value)} required />
+      {isPositiveAmount(value) && <p className="amount-preview">{formatUsdc(value.trim())}</p>}
       <button className="primary-button" disabled={writing || !isPositiveAmount(value)}>{writing ? <LoaderCircle className="spin" size={15} /> : <ArrowDownLeft size={15} />}{writing ? "Signing" : "Sign & top up"}</button>
     </form>
   );

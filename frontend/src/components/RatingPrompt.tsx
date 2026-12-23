@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LoaderCircle, Star } from "lucide-react";
 import type { Reputation } from "../lib/stellar";
+import { formatUsdc } from "../lib/format";
 
 type RatingPromptProps = {
   counterpartyLabel: string;
@@ -29,8 +30,8 @@ export function RatingPrompt({ counterpartyLabel, reputation, alreadyRated, busy
       {reputation && <div className="detail-grid compact-grid" aria-label="Counterparty reputation">
         <div><span>AVG RATING</span><strong>{reputation.ratingCount ? `${(reputation.averageX100 / 100).toFixed(2)} / 5` : "Unrated"}</strong></div>
         <div><span>RATINGS</span><strong>{reputation.ratingCount}</strong></div>
-        {reputation.completed !== undefined && <div><span>COMPLETED</span><strong>{reputation.completed}</strong></div>}
-        {reputation.disputed !== undefined && <div><span>DISPUTED</span><strong>{reputation.disputed}</strong></div>}
+        {reputation.completed !== undefined && <div><span>COMPLETED</span><strong>{formatUsdc(reputation.completed)}</strong></div>}
+        {reputation.disputed !== undefined && <div><span>DISPUTED</span><strong>{formatUsdc(reputation.disputed)}</strong></div>}
       </div>}
       {alreadyRated ? <p className="form-hint">You have rated this shipment. Ratings are limited to one per party.</p> : <form className="rating-form" onSubmit={handleSubmit} aria-label="Submit rating">
         <div className="star-picker" role="radiogroup" aria-label="Star rating">

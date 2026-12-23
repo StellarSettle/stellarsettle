@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FileText, LoaderCircle, Upload } from "lucide-react";
 import { getDisputeEvidence, submitDisputeEvidence, type DisputeEvidence, type Wallet } from "../lib/stellar";
-import { errorMessage, shortAddress } from "../lib/format";
+import { errorMessage, formatUsdc, shortAddress } from "../lib/format";
 
 type Props = {
   wallet: Wallet;
@@ -38,6 +38,7 @@ export function DisputeEvidencePanel({ wallet, shipmentId, milestoneIndex, maxEv
 
   const visible = entries.slice(0, maxEvidence);
   const limitReached = entries.length >= maxEvidence;
+  const totalAmount = entries.reduce((sum, entry) => sum + (entry.amount ?? 0), 0);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,11 +61,11 @@ export function DisputeEvidencePanel({ wallet, shipmentId, milestoneIndex, maxEv
 
   return (
     <div className="evidence-panel" aria-label={`Dispute evidence for milestone ${milestoneIndex + 1}`}>
-      <div className="sub-heading"><span>DISPUTE EVIDENCE</span><small>{Math.min(entries.length, maxEvidence)} / {maxEvidence}</small></div>
+      <div className="sub-heading"><span>DISPUTE EVIDENCE</span><small>{Math.min(entries.length, maxEvidence)} / {maxEvidence} · {formatUsdc(totalAmount)}</small></div>
       {loading && !entries.length ? <div className="sub-empty"><LoaderCircle className="spin" size={14} />Loading evidence</div>
         : visible.length ? <ul className="evidence-list">{visible.map((entry, index) => <li key={`${entry.evidence_hash}-${index}`}>
           <FileText size={14} />
-          <span className="evidence-copy"><code>{entry.evidence_hash}</code><small>{entry.evidence_type} · {shortAddress(entry.submitter)} · L{entry.submitted_ledger.toLocaleString()}</small></span>
+          <span className="evidence-copy"><code>{entry.evidence_hash}</code><small>{entry.evidence_type} · {shortAddress(entry.submitter)} · L{entry.submitted_ledger.toLocaleString()}{entry.amount !== undefined ? ` · ${formatUsdc(entry.amount)}` : ""}</small></span>
         </li>)}</ul>
         : <div className="sub-empty">No evidence submitted yet.</div>}
       {limitReached ? <div className="sub-empty">Evidence limit of {maxEvidence} reached for this milestone.</div>

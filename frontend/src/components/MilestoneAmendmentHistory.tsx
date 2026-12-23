@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatUsdc } from '../lib/format';
 
 export interface MilestoneAmendment {
   id: string;
@@ -20,6 +21,15 @@ const formatTimestamp = (value: string): string => {
     return value;
   }
   return date.toLocaleString();
+};
+
+const formatFieldLabel = (field: string): string => {
+  const match = /^(.*?)(?:\s*[:=]\s*)(-?\d+(?:\.\d+)?)$/.exec(field);
+  if (!match) {
+    return field;
+  }
+  const [, label, amount] = match;
+  return `${label}: ${formatUsdc(Number(amount))}`;
 };
 
 export default function MilestoneAmendmentHistory({
@@ -100,7 +110,7 @@ export default function MilestoneAmendmentHistory({
                   <ul className="milestone-amendment-history__field-list">
                     {entry.changedFields.map((field) => (
                       <li key={field} className="milestone-amendment-history__field">
-                        {field}
+                        {formatFieldLabel(field)}
                       </li>
                     ))}
                   </ul>

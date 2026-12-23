@@ -3,6 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import type { Wallet } from "../lib/stellar";
 import { queryContract, scAddr, scNone, scU32 } from "../lib/contractCalls";
 import { ROLE_PAGE_LIMIT, SHIPMENT_ROLES, normalizeShipmentIds, roleConfig, type ShipmentRole } from "../lib/roleFilter";
+import { formatUsdc } from "../lib/format";
 import "./ShipmentRoleList.css";
 
 export function ShipmentRoleList({ wallet }: { wallet: Wallet | null }) {
@@ -41,7 +42,7 @@ export function ShipmentRoleList({ wallet }: { wallet: Wallet | null }) {
         : loading ? <p className="role-note"><LoaderCircle className="spin" size={15} /> Loading shipments</p>
         : error ? <p className="role-note role-error" role="alert">{error}</p>
         : ids.length === 0 ? <p className="role-note">No shipments where you are {roleConfig(role).label.toLowerCase()}.</p>
-        : <ul className="role-ids">{ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul>}
+        : <ul className="role-ids">{ids.map((id) => <li key={id}><code>{formatUsdc(id)}</code></li>)}</ul>}
     </section>
   );
 }

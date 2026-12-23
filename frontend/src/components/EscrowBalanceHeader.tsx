@@ -1,4 +1,4 @@
-import { amount } from "../lib/format";
+import { formatUsdc } from "../lib/format";
 
 type Props = {
   loading: boolean;
@@ -11,9 +11,9 @@ export function EscrowBalanceHeader({ loading, balance, totalAmount }: Props) {
     <div className="escrow-balance-header">
       <span>LOCKED ESCROW</span>
       <strong>
-        {loading ? "--" : balance === null ? "--" : `${amount(balance)}`}
+        {loading ? "--" : balance === null ? "--" : formatUsdc(balance)}
         {totalAmount && !loading && balance !== null ? (
-          <small> of {amount(totalAmount)}</small>
+          <small> of {formatUsdc(totalAmount)}</small>
         ) : null}
       </strong>
     </div>

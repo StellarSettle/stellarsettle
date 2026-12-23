@@ -1,4 +1,5 @@
 import "./LoanHealth.css";
+import { formatUsdc } from "../lib/format";
 import {
   DEFAULT_SAFETY_MARGIN,
   computeHealthFactor,
@@ -49,6 +50,9 @@ export function LoanHealth({
       {finite && (
         <p>{dist >= 0 ? `${dist.toFixed(1)}% above` : `${Math.abs(dist).toFixed(1)}% below`} the liquidation threshold</p>
       )}
+      <p className="loan-health__amounts">
+        Collateral: {formatUsdc(collateral)} · Debt: {formatUsdc(debt)}
+      </p>
       {(level === "warning" || level === "danger") && (
         <p className="loan-health__warning" role="alert">
           Warning: your position is below the safety margin of {safetyMargin}. Add collateral or repay debt.

@@ -170,5 +170,39 @@
     "resolveError": "Dispute resolution failed.",
     "emptyTitle": "No pending disputes",
     "emptyBody": "Disputes assigned to you will appear here."
+  },
+  "buyerSummary": {
+    "title": "Buyer summary",
+    "subtitle": "Your capital exposure at a glance.",
+    "activeShipments": "Active shipments",
+    "inEscrow": "USDC in escrow",
+    "releasedThisMonth": "Released this month",
+    "loading": "--",
+    "loadError": "Could not load buyer summary."
+  },
+  "supplierSummary": {
+    "title": "Supplier summary",
+    "subtitle": "Payouts owed to you.",
+    "pendingMilestones": "Confirmed milestones pending claim",
+    "claimable": "Total claimable USDC",
+    "nextPayout": "Next expected payout",
+    "claimPayout": "Claim payout",
+    "claiming": "Claiming…",
+    "claimed": "Payout claimed · {{hash}}…",
+    "claimError": "Could not claim payout.",
+    "loading": "--",
+    "loadError": "Could not load supplier summary."
+  },
+  "tags": {
+    "label": "Tags",
+    "placeholder": "Add a tag (e.g. industry, region)",
+    "add": "Add tag",
+    "remove": "Remove tag {{tag}}",
+    "filterLabel": "Filter by tag",
+    "all": "All",
+    "empty": "No tags",
+    "limitReached": "Maximum of {{max}} tags reached.",
+    "tooLong": "Tags must be {{max}} characters or fewer.",
+    "invalid": "Tag cannot be empty."
   }
 }
