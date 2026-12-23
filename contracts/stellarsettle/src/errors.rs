@@ -48,4 +48,12 @@ pub enum Error {
     /// A dispute has already been opened for the milestone.
     /// Raised by: `partial_dispute`.
     DisputeAlreadyOpen = 12,
+    /// The shipment's expiry ledger has passed; all state-changing entry
+    /// points reject the call until the shipment leaves the Expired state.
+    /// Raised by: any action entry point on an expired shipment (#400).
+    ShipmentExpired = 13,
+    /// The shipment was created by a supplier as a proposal and is still
+    /// waiting for the buyer to fund the escrow via `accept_shipment` (#399).
+    /// Raised by: milestone/dispute/escrow entry points on an unfunded proposal.
+    ShipmentNotFunded = 14,
 }

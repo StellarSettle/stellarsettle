@@ -83,3 +83,11 @@ pub const DEFAULT_MAX_SUMMARY_BATCH: u32 = 50;
 /// Maximum entries retained in a per-address dispute history (#577), ring-buffer
 /// style like `SHIPMENT_AUDIT_LOG_MAX_ENTRIES` (oldest dropped on overflow).
 pub const DISPUTE_HISTORY_MAX_ENTRIES: usize = 100;
+
+/// Default number of ledgers a supplier-created shipment proposal may remain
+/// unfunded before it expires automatically (#399 / #400). ~3 days at 5s/ledger.
+pub const DEFAULT_FUNDING_EXPIRY_LEDGERS: u32 = 3 * 17_280;
+
+/// Ledgers per day at 5 seconds per ledger, used to project an expiry ledger
+/// into "days remaining" for the frontend expiry countdown (#400).
+pub const LEDGERS_PER_DAY: u32 = 17_280;

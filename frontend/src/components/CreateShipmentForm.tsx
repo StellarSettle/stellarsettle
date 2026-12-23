@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, LoaderCircle, Plus, WalletCards, X } from "lucide-react";
-import { createShipment, type CreateShipmentInput, type Wallet } from "../lib/stellar";
+import { createShipment, proposeShipment, type CreateShipmentInput, type Wallet } from "../lib/stellar";
 import { errorMessage } from "../lib/format";
 
 type MilestoneRow = { name: string; percent: string };
@@ -27,6 +27,9 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
   const [milestoneMode, setMilestoneMode] = useState<CreateShipmentInput["milestoneMode"]>("Sequential");
   const [milestones, setMilestones] = useState<MilestoneRow[]>(initialMilestones);
   const [submitting, setSubmitting] = useState(false);
+  // #399: buyers may keep funding immediately, or suppliers may propose the
+  // shipment and leave escrow funding to the buyer's `accept_shipment`.
+  const [initiator, setInitiator] = useState<"buyer" | "supplier">("buyer");
 
   const percentTotal = milestones.reduce((sum, row) => sum + (Number(row.percent) || 0), 0);
   const amountValid = /^\d+$/.test(totalAmount.trim()) && BigInt(totalAmount.trim()) > 0n;
@@ -51,7 +54,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
     setSubmitting(true);
     onStart();
     try {
-      const hash = await createShipment(wallet, {
+      const input: CreateShipmentInput = {
         shipmentId: id,
         supplier: supplier.trim(),
         logistics: logistics.trim(),
@@ -60,7 +63,10 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
         totalAmount: totalAmount.trim(),
         milestoneMode,
         milestones: milestones.map((row) => ({ name: row.name.trim(), paymentPercent: Number(row.percent) })),
-      });
+      };
+      const hash = initiator === "supplier"
+        ? await proposeShipment(wallet, input)
+        : await createShipment(wallet, input);
       setShipmentId("");
       setSupplier("");
       setLogistics("");
@@ -79,12 +85,13 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
   return (
     <section className="panel create-panel" id="create">
       <div className="panel-heading">
-        <div><div className="section-kicker">NEW ESCROW</div><h2>Create shipment</h2></div>
-        <span className="chain-badge"><span />BUYER</span>
+        <div><div className="section-kicker">NEW ESCROW</div><h2>{initiator === "supplier" ? "Propose shipment" : "Create shipment"}</h2></div>
+        <span className="chain-badge"><span />{initiator === "supplier" ? "SUPPLIER" : "BUYER"}</span>
       </div>
       {!wallet && <div className="inline-callout create-callout"><WalletCards size={16} /><span>Connect a wallet to fund a new escrow shipment as the buyer.</span></div>}
       <form className="create-form" onSubmit={handleSubmit} aria-label="Create shipment">
         <div className="field-grid">
+          <label className="field"><span>Initiated by</span><select aria-label="Shipment initiator" value={initiator} onChange={(event) => setInitiator(event.target.value as "buyer" | "supplier")}><option value="buyer">Buyer (fund escrow now)</option><option value="supplier">Supplier (propose for buyer approval)</option></select></label>
           <label className="field"><span>Shipment ID</span><input aria-label="New shipment ID" placeholder="e.g. PO-1042" value={shipmentId} onChange={(event) => setShipmentId(event.target.value)} maxLength={64} required /></label>
           <label className="field"><span>Escrow amount (base units)</span><input aria-label="Escrow amount" inputMode="numeric" placeholder="1000000000" value={totalAmount} onChange={(event) => setTotalAmount(event.target.value)} required /></label>
           <label className="field"><span>Supplier</span><input aria-label="Supplier address" placeholder="G..." value={supplier} onChange={(event) => setSupplier(event.target.value)} required /></label>
@@ -103,7 +110,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
           <button type="button" className="text-button" onClick={() => setMilestones((rows) => [...rows, { name: "", percent: "" }])}><Plus size={15} />Add milestone</button>
         </div>
         <div className="form-actions">
-          <button className="primary-button" disabled={!wallet || submitting}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{submitting ? "Signing" : "Sign & create"}</button>
+          <button className="primary-button" disabled={!wallet || submitting}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{submitting ? "Signing" : initiator === "supplier" ? "Sign & propose" : "Sign & create"}</button>
         </div>
       </form>
     </section>
