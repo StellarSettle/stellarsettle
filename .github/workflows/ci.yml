@@ -1,5 +1,7 @@
 name: CI
 
+# Runs on merges to main, every PR, and weekly on schedule so that new CVEs and
+# license/audit advisories are caught even when no code is being merged.
 on:
   push:
     branches: [main]
@@ -11,17 +13,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Policy and audit gates run separately from build/test so a new advisory can
+  # fail CI without requiring a code change to trigger it.
   dependency-policy:
     name: Dependency policy
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Install Rust
         # dtolnay/rust-toolchain stable
         uses: dtolnay/rust-toolchain@f7ccc83f9ed5e67fe8b5998b3e3f9e0b2f7b3f3b
 
+      # cargo-deny is not preinstalled on runners; caching its install artifacts
+      # keeps this job fast instead of rebuilding the tool from source every run.
       - name: Cache cargo registry
         # actions/cache v6.0.0
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
@@ -36,6 +43,8 @@ jobs:
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
 
+      # Enforces bans/duplicates/licenses beyond what cargo audit covers, so an
+      # unacceptable dependency is rejected before it reaches the lockfile.
       - name: Check dependency policy
         run: cargo deny check
 
@@ -43,13 +52,16 @@ jobs:
     name: Dependency Audit
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Install Rust
         # dtolnay/rust-toolchain stable
         uses: dtolnay/rust-toolchain@f7ccc83f9ed5e67fe8b5998b3e3f9e0b2f7b3f3b
 
+      # Separate cache key from the deny job so the two tool installs do not
+      # evict each other's caches.
       - name: Cache cargo tools
         # actions/cache v6.0.0
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
@@ -64,15 +76,23 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
 
+      # RustSec advisories: fails CI when a locked dependency has a known CVE,
+      # which forces an upgrade rather than shipping the vulnerable version.
       - name: Run cargo audit
         run: cargo audit
 
+      # Node side of the audit gate; required only when lockfiles exist, so the
+      # Rust-only runner setup above is not duplicated.
       - name: Setup Node
         # actions/setup-node v7.0.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '20'
 
+      # The repo may hold several lockfiles (monorepo layout), so audits are
+      # enumerated per lockfile instead of assuming a single root package.
+      # set -e makes the loop fail on the first offending package rather than
+      # continuing and reporting success.
       - name: Run npm audit across all packages
         run: |
           set -e
@@ -88,13 +108,18 @@ jobs:
             echo "No package-lock.json files found; skipping npm audit."
           fi
 
+  # Regresses shipped payload size; keeps accidental heavy dependency additions
+  # from degrading load time for users on slow links.
   frontend-bundle-size:
     name: Frontend bundle size
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Cache is scoped to the frontend lockfile only; caching repo-wide npm
+      # state would mix unrelated package graphs and thrash the cache.
       - name: Setup Node
         # actions/setup-node v7.0.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -103,10 +128,14 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
+      # npm ci (not npm install) guarantees the lockfile is reproduced exactly,
+      # which is what the size budget below is measured against.
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
 
+      # A real build is required so the budget checks the artifact users ship,
+      # not the source tree.
       - name: Build frontend
         working-directory: frontend
         run: npm run build

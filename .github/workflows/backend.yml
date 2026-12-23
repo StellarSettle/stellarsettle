@@ -1,5 +1,7 @@
 name: Backend CI
 
+# Path filters keep this workflow from burning runner minutes on frontend- or
+# contract-only changes that cannot affect the backend build.
 on:
   push:
     branches: [main]
@@ -11,6 +13,7 @@ on:
       - 'backend/**'
       - '.github/workflows/backend.yml'
 
+# Every run step defaults to backend/ so steps stay cwd-agnostic.
 defaults:
   run:
     working-directory: backend
@@ -21,9 +24,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # actions/checkout v4.2.2
+      # actions/checkout v4.2.2 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Cache is scoped to the backend lockfile so frontend/contract installs
+      # do not invalidate it.
       - name: Setup Node.js
         # actions/setup-node v7.0.0
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
@@ -32,20 +38,27 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
+      # npm ci reproduces the lockfile exactly; npm install could resolve new
+      # versions and make CI pass with dependencies that differ locally.
       - name: Install dependencies
         run: npm ci
 
       - name: Lint
         run: npm run lint
 
+      # Typecheck catches errors in non-entry files the build might not visit.
       - name: Typecheck
         run: npm run typecheck
 
+      # Migrations run before tests so the test database schema matches what
+      # production deploys will apply.
       - name: Run migrations
         run: npm run db:migrate
 
       - name: Test
         run: npm test
 
+      # Build is a separate gate so a compile-only breakage is distinguishable
+      # from a test failure in the PR checks.
       - name: Build
         run: npm run build

@@ -17,13 +17,17 @@ jobs:
     name: Contracts (Soroban)
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Install Rust
         # dtolnay/rust-toolchain stable
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028268fbee
 
+      # Contract builds are the slowest job; caching keeps PR feedback usable.
+      # The key includes only contract lockfiles so backend/frontend churn does
+      # not invalidate the Rust cache.
       - name: Cache cargo
         # actions/cache v6.0.0
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
@@ -38,6 +42,11 @@ jobs:
       - name: Build contracts
         run: cd contracts && cargo build --all
 
+      # Soroban charges rent proportional to contract size, so an oversized
+      # WASM makes deployment and every invocation more expensive; this gate
+      # fails the build instead of letting the cost regress unnoticed.
+      # The limit is a repo variable (with fallback) so it can be tuned
+      # without a workflow-file change.
       - name: Report and enforce WASM size budget
         env:
           WASM_SIZE_LIMIT_KB: ${{ vars.WASM_SIZE_LIMIT_KB || '256' }}
@@ -63,9 +72,12 @@ jobs:
     name: Backend (Node.js)
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Cache is scoped to the backend lockfile so frontend installs do not
+      # invalidate it.
       - name: Setup Node.js
         # actions/setup-node v7.0.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -74,9 +86,13 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
+      # npm ci reproduces the lockfile exactly, keeping CI and local results
+      # comparable.
       - name: Install dependencies
         run: cd backend && npm ci
 
+      # --if-present lets packages without a script still participate in the
+      # aggregate status instead of failing the orchestration job.
       - name: Lint
         run: cd backend && npm run lint --if-present
 
@@ -90,9 +106,12 @@ jobs:
     name: Frontend (React/Vite)
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v7.0.0
+      # actions/checkout v7.0.0 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Cache is scoped to the frontend lockfile so backend installs do not
+      # invalidate it.
       - name: Setup Node.js
         # actions/setup-node v7.0.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -101,9 +120,13 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # npm ci reproduces the lockfile exactly, keeping CI and local results
+      # comparable.
       - name: Install dependencies
         run: cd frontend && npm ci
 
+      # --if-present lets packages without a script still participate in the
+      # aggregate status instead of failing the orchestration job.
       - name: Lint
         run: cd frontend && npm run lint --if-present
 
@@ -121,6 +144,8 @@ jobs:
     name: Rust Lint (fmt + clippy)
     runs-on: ubuntu-latest
     steps:
+      # Uses floating tags here (unlike hash pins elsewhere) because the fmt/
+      # clippy components ride the toolchain install anyway.
       - uses: actions/checkout@v7
 
       - name: Install Rust
@@ -128,6 +153,8 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # Lint jobs recompile the workspace; without caching they would double
+      # the Rust build time on every PR.
       - name: Cache cargo
         uses: actions/cache@v6
         with:
@@ -138,13 +165,20 @@ jobs:
           key: ${{ runner.os }}-cargo-lint-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-lint-
 
+      # Format drift is cheaper to stop at the PR than to reconcile later
+      # across many files.
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      # -D warnings turns clippy lints into hard errors so fixes cannot be
+      # deferred indefinitely.
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
   # Aggregate status check (#112)
+  # GitHub normally skips dependent jobs when a need fails; `if: always()`
+  # plus explicit per-need checks produces one required status that branch
+  # protection can gate merges on.
   status:
     name: Monorepo Status
     runs-on: ubuntu-latest
