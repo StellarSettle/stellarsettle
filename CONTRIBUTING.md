@@ -9,6 +9,7 @@ Thank you for your interest in contributing to StellarSettle! This guide covers 
 - [Code Style & Formatting](#code-style--formatting)
 - [Pre-commit Hooks](#pre-commit-hooks)
 - [Making Changes](#making-changes)
+- [Feature Proposals (GitHub Discussions)](#feature-proposals-github-discussions)
 - [Changelog](#changelog)
 - [Project Status](#project-status)
 - [Soroban Contract Feature Changes](#soroban-contract-feature-changes)
@@ -279,6 +280,28 @@ Closes #123
 
 5. **Open a Pull Request** on GitHub
 
+### Feature Proposals (GitHub Discussions)
+
+Feature proposals are discussed in the **Ideas** category of
+[GitHub Discussions](https://github.com/Kingsman-99/stellarsettle/discussions/categories/ideas)
+so they stay separate from bug reports in Issues.
+
+**Proposal process:**
+
+1. **Start a discussion** in the **Ideas** category using the pinned proposal
+template. Describe the problem, the intended users, the expected behavior, and
+any alternatives you considered.
+2. **Gather feedback** from maintainers and other contributors in the discussion
+thread. Refine the scope based on the conversation.
+3. **Open an issue** once the proposal has rough consensus, linking back to the
+discussion. The issue becomes the tracked specification for implementation.
+4. **Submit a pull request** that links the issue (see
+[Soroban Contract Feature Changes](#soroban-contract-feature-changes) for
+contract-specific requirements).
+
+Please use **Issues** for bugs and regressions, and **Discussions → Ideas** for
+new features and enhancements.
+
 ### Changelog
 
 All notable changes are tracked in [`CHANGELOG.md`](CHANGELOG.md), which follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) conventions.
@@ -340,148 +363,6 @@ pass before merging.
 ### Tests and validation
 
 Add contract tests alongside the affected contract tests under
-`contracts/stellarsettle/src` (or the corresponding contract crate). Cover the
-new behavior's successful path and relevant rejection paths, including
-authorization, state transitions, and input boundaries where applicable. Do
-not rely on a passing build alone; tests should exercise the changed behavior.
+`con
 
-Run the focused contract tests and, when practical, the complete contract
-workspace tests and the repository's contract formatting and lint checks:
-
-```bash
-cargo test -p stellarsettle
-cargo test --workspace
-make fmt-check-contracts
-make lint-contracts
-```
-
-The root `Makefile` also provides `make test-contracts` and `make ci`. The
-tracked workflows and `tarpaulin.toml` do not currently provide a verifiable
-numeric contract-coverage gate, so no percentage is required here; add tests
-for the changed behavior and do not claim a coverage threshold that the active
-checks do not enforce.
-
-### Contract security checklist
-
-- [ ] Mutating entrypoints require the intended caller authorization and enforce
-  the correct buyer, supplier, logistics, arbiter, or admin role.
-- [ ] Inputs, indexes, amounts, and configuration values are validated at
-  boundaries; arithmetic and payout calculations preserve escrow invariants.
-- [ ] State transitions cannot skip required checks or be repeated to release
-  funds twice; failure paths leave state and token balances consistent.
-- [ ] External contract calls, storage growth/TTL, and resource-heavy loops have
-  been considered for failure and denial-of-service risks.
-- [ ] Admin, pause, and upgrade paths (if affected) remain appropriately
-  restricted; emitted events do not expose secrets.
-- [ ] Tests cover unauthorized callers, invalid inputs, boundary values, and
-  relevant failure or adversarial cases.
-
----
-
-## Issue Labels & Triage
-
-We use a small set of `area:*` labels to route issues to the right part of the codebase, plus priority labels to help contributors pick work that matters most.
-
-### Area Labels
-
-| Label | Description | Covers |
-| --- | --- | --- |
-| `area:contracts` | Soroban smart contracts (Rust) | `contracts/` — settlement logic, validation, on-chain state |
-| `area:backend` | Backend API and services (Rust) | `backend/` — REST API, database, Stellar RPC integration |
-| `area:frontend` | Web UI (TypeScript/Next.js) | `frontend/` — settlement UI, wallet integration, components |
-| `area:devops` | Build, CI, and infrastructure | `Makefile`, `.github/workflows/`, Docker, pre-commit, tooling |
-
-### Priority Labels
-
-| Label | Meaning |
-| --- | --- |
-| `priority:high` | Blocking a release or breaking core flows; pick up first |
-| `priority:medium` | Important but not urgent; normal queue |
-| `priority:low` | Nice-to-have, cleanup, or exploratory work |
-
-### How Triage Works (Maintainers)
-
-1. **Assign exactly one `area:*` label** based on the package the change primarily touches. If an issue spans packages, pick the primary area and mention the others in the issue body.
-2. **Assign one `priority:*` label** using the definitions above. Default to `priority:medium` when unsure.
-3. **Keep the default GitHub labels** (`bug`, `enhancement`, `documentation`, `good first issue`, `help wanted`) alongside the area/priority labels — they describe the *kind* of work, not the location.
-4. **Re-triage on scope changes** — if an issue grows beyond its original area, update the labels and note the change in a comment.
-
-> **Note for maintainers:** The `area:*` and `priority:*` labels must be created in the GitHub repository (Settings → Labels, or via the GitHub API) with the descriptions above before they can be applied to issues.
-
-### Finding Work (Contributors)
-
-- Filter by area to match your background: `label:"area:contracts"` for Rust/Soroban work, `label:"area:backend"` for Rust API work, `label:"area:frontend"` for TypeScript/Next.js work, and `label:"area:devops"` for tooling and CI.
-- Combine with `label:"good first issue"` to find starter tasks.
-- New to the project? See **[docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md)** for a guide to picking your first issue based on whether you're more comfortable with Rust or TypeScript.
-
----
-
-## Troubleshooting
-
-### Dependencies Missing
-
-**Error:** `error: linker 'cc' not found`
-
-```bash
-# macOS
-brew install gcc
-
-# Ubuntu/Debian
-sudo apt-get install build-essential
-```
-
-**Error:** `Cannot find module 'react'`
-
-```bash
-cd frontend && npm install
-```
-
-### Port Already in Use
-
-**Error:** `Error: listen EADDRINUSE :::3000`
-
-```bash
-# Find process using port 3000
-lsof -i :3000
-
-# Kill it
-kill -9 <PID>
-
-# Or use a different port
-PORT=3002 npm run dev
-```
-
-### Cargo Build Fails
-
-**Error:** `linker 'lld-link' not found`
-
-```bash
-# Update Rust
-rustup update
-
-# Clean and rebuild
-cargo clean
-cargo build
-```
-
-### Pre-commit Issues
-
-See [Pre-commit Hooks Troubleshooting](#troubleshooting-pre-commit) above.
-
----
-
-## Questions?
-
-- Check the troubleshooting guide above
-- New to the project? Start with [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md)
-- Read the specific README files:
-  - `backend/README.md` - Backend setup
-  - `frontend/README.md` - Frontend setup
-  - `contracts/README.md` - Contract development
-- Open an issue on GitHub
-
----
-
-## Code of Conduct
-
-Be respectful, inclusive, and professional. We welcome all contributors!
+/* … truncated 5296 chars — edit only what you need near the top … */
