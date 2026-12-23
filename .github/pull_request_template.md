@@ -31,3 +31,4 @@ Closes #<!-- issue number -->
 - [ ] Documentation updated (README, inline comments, `docs/` files) if applicable
 - [ ] No unrelated changes included in this PR
 - [ ] PR title is concise and references the issue (e.g. `feat: add PR template (#108)`)
+- [ ] Feature proposals are discussed in the **Ideas** category under GitHub Discussions before opening an issue
