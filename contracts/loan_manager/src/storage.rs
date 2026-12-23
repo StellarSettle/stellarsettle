@@ -112,6 +112,8 @@ pub struct PriceResolution {
 #[contracttype]
 pub enum DataKey {
     Admin,
+    /// Pending admin transfer proposal awaiting acceptance by the new address.
+    PendingAdmin,
     Paused,
     Market,
     PrimaryOracle,
@@ -177,6 +179,22 @@ pub fn get_admin(env: &Env) -> Option<Address> {
 
 pub fn require_admin(env: &Env) -> Address {
     get_admin(env).unwrap_or_else(|| panic!("admin not set"))
+}
+
+pub fn set_admin(env: &Env, admin: &Address) {
+    set(env, DataKey::Admin, admin);
+}
+
+pub fn get_pending_admin(env: &Env) -> Option<Address> {
+    get_opt(env, &DataKey::PendingAdmin)
+}
+
+pub fn set_pending_admin(env: &Env, admin: &Address) {
+    set(env, DataKey::PendingAdmin, admin);
+}
+
+pub fn clear_pending_admin(env: &Env) {
+    remove(env, DataKey::PendingAdmin);
 }
 
 pub fn is_paused(env: &Env) -> bool {
