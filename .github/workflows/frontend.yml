@@ -1,5 +1,7 @@
 name: Frontend CI
 
+# Path filters keep this workflow from burning runner minutes on backend- or
+# contract-only changes that cannot affect the frontend build.
 on:
   push:
     branches: [main]
@@ -11,6 +13,7 @@ on:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
 
+# Every run step defaults to frontend/ so steps stay cwd-agnostic.
 defaults:
   run:
     working-directory: frontend
@@ -21,23 +24,29 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # actions/checkout@v4
+      # actions/checkout v4 — pinned by hash so supply-chain changes to the
+      # tag cannot silently alter what CI executes.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Cache is scoped to the frontend lockfile so backend/contract installs
+      # do not invalidate it.
       - name: Setup Node.js
-        # actions/setup-node@v7
+        # actions/setup-node v7.0.0
         uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d50f
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # npm ci reproduces the lockfile exactly; npm install could resolve new
+      # versions and make CI pass with dependencies that differ locally.
       - name: Install dependencies
         run: npm ci
 
       - name: Lint
         run: npm run lint
 
+      # Typecheck catches errors in non-entry files the build might not visit.
       - name: Typecheck
         run: npm run typecheck
 
@@ -47,5 +56,7 @@ jobs:
         # Update snapshots explicitly with `npm test -- -u` and commit them.
         run: npm test -- --ci
 
+      # Build is a separate gate so a compile-only breakage is distinguishable
+      # from a test failure in the PR checks.
       - name: Build
         run: npm run build

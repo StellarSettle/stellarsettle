@@ -1,5 +1,8 @@
 name: Release Please
 
+# Release automation keys off main pushes only; the token permissions are
+# scoped to exactly what release-please needs to open release PRs and commit
+# changelogs.
 on:
   push:
     branches:
@@ -13,6 +16,8 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
+      # Conventional-commit history drives version bumps and the changelog, so
+      # releases are derived from merged commits instead of manual edits.
       - name: Run release-please
         # googleapis/release-please-action v4
         uses: googleapis/release-please-action@e4dc86ba9405554aeba3c6bb2d169500e7d3b4ee
