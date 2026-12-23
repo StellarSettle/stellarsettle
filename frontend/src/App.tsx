@@ -13,6 +13,7 @@ import {
   Landmark,
   LoaderCircle,
   PiggyBank,
+  Printer,
   Plus,
   RefreshCw,
   Repeat,
@@ -577,7 +578,6 @@ function App() {
               <div className="metric-value">{shipment ? shipment.open_disputes : "—"}</div>
               <div className="metric-foot">{shipment ? t("metrics.onTracked") : t("metrics.noShipment")}</div>
             </article>
-            </>}
             <article className="metric">
               <div className="metric-top"><span>{t("metrics.networkStatus")}</span><span className="metric-icon amber-icon"><Activity size={16} /></span></div>
               <div className="metric-value status-metric">{apiState === "online" ? t("metrics.operational") : apiState === "offline" ? t("metrics.disconnected") : t("metrics.checking")}</div>
@@ -611,6 +611,7 @@ function App() {
                   <div><span>OPEN DISPUTES</span><strong className={shipment.open_disputes ? "text-coral" : ""}>{shipment.open_disputes}</strong></div>
                 </div>
                 <div className="detail-footer"><span>Supplier <code>{shortAddress(shipment.supplier)}</code><span className="footer-sep"> · </span>Token <code>{shortAddress(shipment.token)}</code></span><span className="detail-actions">{wallet && <button className="text-button" onClick={() => setShowTopUp((shown) => !shown)}><ArrowDownLeft size={15} />Top up escrow</button>}<button className="text-button" onClick={() => setShowMetadata((shown) => !shown)}><Plus size={15} />Add metadata</button></span></div>
+                <div className="print-actions"><button type="button" className="primary-button" onClick={() => window.print()}><Printer size={15} />Print / Export PDF</button></div>
                 {showTopUp && wallet && <TopUpForm wallet={wallet} shipmentId={shipment.id} onToppedUp={async () => { await refreshShipment(); setShowTopUp(false); }} onError={setError} onNotice={setNotice} />}
                 {showMetadata && <form className="metadata-form" onSubmit={handleMetadata}>
                   <input aria-label={t("metadata.keyLabel")} placeholder={t("metadata.keyPlaceholder")} value={metadataKey} onChange={(event) => setMetadataKey(event.target.value)} pattern="[a-zA-Z0-9_]{1,32}" required />
@@ -690,7 +691,6 @@ function App() {
             </div>
             <Pagination label="Shipment records" page={viewedPages.page} pageCount={viewedPages.pageCount} onPageChange={viewedPages.setPage} />
           </section>
-          </>}
 
           <ShipmentWorkbench wallet={wallet} />
 

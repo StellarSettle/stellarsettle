@@ -158,7 +158,51 @@ h2 { font-size: 15px; line-height: 1.25; margin: 0; font-weight: 600; color: #29
 .skeleton-milestone-index { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 auto; }
 .skeleton-milestone-copy { display: grid; gap: 5px; flex: 1; min-width: 0; }
 @keyframes skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-=======
+
+.print-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+@media print {
+  @page { size: auto; margin: 14mm; }
+
+  :root, body { min-width: 0; min-height: 0; color: #111; background: #fff; font-family: Arial, sans-serif; font-size: 10pt; }
+  .app-shell, .main-area { display: block; min-height: 0; }
+  .sidebar, .topbar, .metrics-grid, .search-form, .inline-callout, .panel-bottom-note,
+  .activity-panel, .create-shipment-panel, .table-panel, .shipment-workbench, .page-footer,
+  .toast, .print-actions, .detail-actions, .metadata-form, .action-grid, .split-proposal button,
+  .dispute-trigger-button, .dispute-modal, .evidence-form, .refresh-button, .event-type-filters,
+  .bulk-actions-toolbar, button, input, select, textarea { display: none !important; }
+  .page-content { max-width: none; margin: 0; padding: 0; }
+  .page-heading { margin: 0 0 12mm; }
+  .page-heading h1 { font-size: 20pt; }
+  .page-heading p { color: #444; font-size: 10pt; }
+  .heading-meta { color: #444; }
+  .content-grid { display: block; }
+  .shipment-panel { display: block; min-height: 0; border: 0; border-radius: 0; }
+  .shipment-panel > .panel-heading { min-height: 0; padding: 0 0 5mm; border-bottom: 1px solid #999; }
+  .shipment-panel .chain-badge { color: #222; background: transparent; }
+  .shipment-detail { padding: 4mm 0 0; }
+  .detail-topline { align-items: flex-start; gap: 8mm; }
+  .shipment-icon { display: none; }
+  .shipment-ref strong { font-size: 14pt; }
+  .shipment-ref small, .detail-grid span, .detail-footer, .detail-footer code { color: #333; font-size: 9pt; }
+  .detail-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); border-color: #aaa; }
+  .detail-grid > div + div { border-color: #ccc; }
+  .detail-grid strong { color: #111; font-size: 12pt; }
+  .detail-footer { display: block; padding: 4mm 0; }
+  .status-pill { color: #111 !important; background: transparent !important; border: 1px solid #777; }
+  .status-pill > span { display: none; }
+  .milestone-section { margin-top: 5mm; padding-top: 4mm; border-color: #999; }
+  .sub-heading { color: #222; font-size: 10pt; }
+  .milestone-list { margin-top: 2mm; border-color: #aaa; }
+  .milestone-list li, .milestone-row { min-height: 0; padding: 3mm 0; border-color: #ccc; break-inside: avoid; page-break-inside: avoid; }
+  .milestone-copy strong, .milestone-line strong { color: #111; font-size: 10pt; }
+  .milestone-copy small, .milestone-line small, .sub-heading small { color: #333; font-size: 9pt; white-space: normal; overflow: visible; }
+  .milestone-index { color: #111; background: transparent; border: 1px solid #888; }
+  .evidence-panel { margin-top: 2mm; padding: 2mm 3mm; color: #111; background: #fff; border-color: #aaa; }
+  .evidence-list li { color: #111; break-inside: avoid; page-break-inside: avoid; }
+  .evidence-copy code, .evidence-copy small { color: #111; font-size: 9pt; overflow-wrap: anywhere; }
+  a { color: #111; text-decoration: none; }
+}
 .panel-bottom-note { display: flex; justify-content: space-between; gap: 10px; padding: 10px 17px; margin-top: auto; border-top: 1px solid #edf0ed; color: #929b95; font-size: 9px; }
 .panel-bottom-note a { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-weight: 600; }
 .shipment-detail { padding: 3px 17px 8px; }
