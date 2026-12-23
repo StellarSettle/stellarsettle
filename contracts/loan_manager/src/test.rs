@@ -26,3 +26,46 @@ mod test_loan_terms;
 mod test_oracle;
 #[path = "test_partial_repay.rs"]
 mod test_partial_repay;
+
+#[test]
+fn test_get_contract_admin() {
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use crate::{LoanManager, LoanManagerClient};
+
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register_contract(None, LoanManager);
+    let client = LoanManagerClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    // Read-only call must succeed without authentication.
+    env.set_auths(&[]);
+    assert_eq!(client.get_contract_admin(), admin);
+}
+
+#[test]
+fn test_two_step_admin_transfer() {
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use crate::{LoanManager, LoanManagerClient};
+
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register_contract(None, LoanManager);
+    let client = LoanManagerClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let new_admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    // Propose the transfer; admin remains unchanged until acceptance.
+    client.propose_admin_transfer(&new_admin);
+    assert_eq!(client.get_contract_admin(), admin);
+
+    // Acceptance by the proposed address completes the transfer.
+    client.accept_admin_transfer();
+    assert_eq!(client.get_contract_admin(), new_admin);
+}
