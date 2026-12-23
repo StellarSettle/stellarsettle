@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CreateShipmentForm } from "./CreateShipmentForm";
-import { createShipment } from "../lib/stellar";
+import { createShipment, proposeShipment } from "../lib/stellar";
 import { ARBITER, BUYER, LOGISTICS, SUPPLIER, TOKEN, walletFor } from "../test/fixtures";
 
-vi.mock(import("../lib/stellar"), async (importOriginal) => ({ ...(await importOriginal()), createShipment: vi.fn() }));
+vi.mock(import("../lib/stellar"), async (importOriginal) => ({ ...(await importOriginal()), createShipment: vi.fn(), proposeShipment: vi.fn() }));
 
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -88,5 +88,32 @@ describe("CreateShipmentForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /sign & create/i }));
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith("shipment already exists"));
+  });
+
+  it("signs a propose_shipment transaction when the supplier initiates (#399)", async () => {
+    vi.mocked(proposeShipment).mockResolvedValue("feedfacefeedface");
+    const wallet = walletFor(SUPPLIER);
+    const onCreated = vi.fn();
+    render(<CreateShipmentForm wallet={wallet} onStart={vi.fn()} onCreated={onCreated} onError={vi.fn()} />);
+
+    fillForm();
+    fireEvent.change(screen.getByLabelText("Shipment initiator"), { target: { value: "supplier" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign & propose/i }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("PO-42", "feedfacefeedface"));
+    expect(proposeShipment).toHaveBeenCalledWith(wallet, {
+      shipmentId: "PO-42",
+      supplier: SUPPLIER,
+      logistics: LOGISTICS,
+      arbiter: ARBITER,
+      token: TOKEN,
+      totalAmount: "5000",
+      milestoneMode: "Sequential",
+      milestones: [
+        { name: "Goods dispatched", paymentPercent: 50 },
+        { name: "Delivered", paymentPercent: 50 },
+      ],
+    });
+    expect(createShipment).not.toHaveBeenCalled();
   });
 });

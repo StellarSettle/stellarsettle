@@ -32,6 +32,12 @@ export type Shipment = {
   created_at: number;
   secondary_buyer?: string;
   secondary_approval_pending?: boolean;
+  /** Ledger at which the shipment expires; absent when no expiry is set (#400). */
+  expires_at_ledger?: number | null;
+  /** Remaining ledgers until expiry; 0 when expired or unset (#400). */
+  expires_in_ledgers?: number;
+  /** True while a supplier proposal awaits the buyer's funding call (#399). */
+  pending_funding?: boolean;
 };
 export type Milestone = { index: number; name: string; payment_percent: number; status: string };
 export type DisputeEvidence = {
@@ -70,6 +76,30 @@ export async function connectWallet(walletId: WalletId = "freighter"): Promise<W
 }
 function scU32(value: number) {
   return nativeToScVal(value, { type: "u32" });
+}
+
+function scU64(value: number) {
+  return nativeToScVal(BigInt(value), { type: "u64" });
+}
+
+function scBool(value: boolean) {
+  return nativeToScVal(value, { type: "bool" });
+}
+
+function scNone() {
+  return xdr.ScVal.scvVoid();
+}
+
+function scEnum(variant: string) {
+  return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]);
+}
+
+function scVec(values: xdr.ScVal[]) {
+  return xdr.ScVal.scvVec(values);
+}
+
+function scStruct(fields: [string, xdr.ScVal][]) {
+  return xdr.ScVal.scvMap(fields.map(([key, val]) => new xdr.ScMapEntry({ key: scSymbol(key), val })));
 }
 
 function scI128(value: string) {
@@ -369,3 +399,119 @@ export function resolveDispute(wallet: Wallet, shipmentId: string, milestoneInde
 
 export const appNetwork = network;
 export const configuredContractId = contractId;
+
+// ---- Shipment creation / supplier proposals (#399) ----
+
+export type CreateShipmentInput = {
+  shipmentId: string;
+  supplier: string;
+  logistics: string;
+  arbiter: string;
+  token: string;
+  totalAmount: string;
+  milestoneMode: "Sequential" | "Parallel";
+  milestones: { name: string; paymentPercent: number }[];
+  /** Explicit expiry ledger; omit to use the contract funding-expiry default (#400). */
+  expiresAtLedger?: number;
+  /** Additional co-buyers; the signing wallet is always the primary buyer. */
+  buyerAddresses?: string[];
+};
+
+function scMilestone(name: string, paymentPercent: number) {
+  return scStruct([
+    ["name", scString(name)],
+    ["payment_percent", scU32(paymentPercent)],
+    ["proof_hash", scString("")],
+    ["status", scEnum("Pending")],
+    ["release_after_ledger", scU32(0)],
+    ["proof_submitted_ledger", scNone()],
+    ["dispute_opened_ledger", scNone()],
+    ["deadline_ledger", scU32(0)],
+    ["penalty_bps_per_ledger", scU32(0)],
+  ]);
+}
+
+function scOptions(input: CreateShipmentInput) {
+  return scStruct([
+    ["response_deadline", scU32(0)],
+    ["penalty_bps", scU32(0)],
+    ["milestone_mode", scEnum(input.milestoneMode)],
+    ["holdback_ledgers", scU32(0)],
+    ["dispute_cooldown_ledgers", scU32(0)],
+    ["late_penalty_bps_per_ledger", scU32(0)],
+    ["auto_confirm_ledgers", scU32(0)],
+    ["dispute_bond_amount", scI128("0")],
+    ["dispute_bond_bps", scU32(0)],
+    ["arbiter_fee_bps", scU32(0)],
+    ["logistics_fee_bps", scU32(0)],
+    ["supplier_collateral", scI128("0")],
+    ["expires_at_ledger", input.expiresAtLedger === undefined ? scNone() : scU32(input.expiresAtLedger)],
+    ["metadata_hash", scNone()],
+    ["referrer", scNone()],
+    ["buyer_cancel_fee_bps", scU32(0)],
+    ["early_bonus_pool", scI128("0")],
+    ["review_window_ledgers", scNone()],
+    ["milestone_splits", scVec([])],
+    ["deadlines", scVec([])],
+    ["dispute_timeout_seconds", scU64(0)],
+    ["default_resolution", scEnum("Buyer")],
+    ["backup_arbiter", scNone()],
+    ["confirmation_cooldown_ledgers", scNone()],
+    ["arbiter_panel", scVec([])],
+    ["jurisdiction", scNone()],
+    ["grace_period_ledgers", scU32(0)],
+    ["quality_grades", scVec([])],
+    ["milestone_quantities", scVec([])],
+    ["retainage_bps", scU32(0)],
+    ["warranty_bps", scU32(0)],
+    ["warranty_ledgers", scU32(0)],
+    ["inspector", scNone()],
+    ["inspected_milestones", scVec([])],
+    ["proof_submitters", scVec([])],
+    ["require_dual_attestation", scBool(false)],
+    ["fund_from_vault", scBool(false)],
+    ["milestone_suppliers", scVec([])],
+    ["refund_recipient", scNone()],
+  ]);
+}
+
+function shipmentCallArgs(wallet: Wallet, input: CreateShipmentInput) {
+  const buyers = [wallet.address, ...(input.buyerAddresses ?? [])].map((address) => scAddress(address));
+  return [
+    scString(input.shipmentId),
+    scVec(buyers),
+    scAddress(input.supplier),
+    scAddress(input.logistics),
+    scAddress(input.arbiter),
+    scAddress(input.token),
+    scI128(input.totalAmount),
+    scVec(input.milestones.map((milestone) => scMilestone(milestone.name, milestone.paymentPercent))),
+    scOptions(input),
+  ];
+}
+
+export function createShipment(wallet: Wallet, input: CreateShipmentInput): Promise<string> {
+  return invokeContract(wallet, "shipment creation", "create_shipment", ...shipmentCallArgs(wallet, input));
+}
+
+/** #399: supplier-side proposal; the buyer funds it later via `acceptShipment`. */
+export function proposeShipment(wallet: Wallet, input: CreateShipmentInput): Promise<string> {
+  return invokeContract(wallet, "shipment proposal", "propose_shipment", ...shipmentCallArgs(wallet, input));
+}
+
+/** #399: buyer approval that funds a supplier-created shipment's escrow. */
+export function acceptShipment(wallet: Wallet, shipmentId: string): Promise<string> {
+  return invokeContract(
+    wallet,
+    "shipment acceptance",
+    "accept_shipment",
+    scAddress(wallet.address),
+    scString(shipmentId),
+  );
+}
+
+/** #399: shipment IDs awaiting the given buyer's funding approval. */
+export async function getPendingProposals(address: string): Promise<string[]> {
+  const ids = await readContract(address, "get_pending_proposals", scAddress(address));
+  return Array.isArray(ids) ? ids.map(String) : [];
+}

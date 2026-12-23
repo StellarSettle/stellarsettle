@@ -723,6 +723,14 @@ pub struct ShipmentSummary {
     /// Open dispute count (mirrors `Shipment.open_dispute_count`).
     pub open_disputes: u32,
     pub created_at: u32,
+    /// Ledger at which the shipment expires (None = no expiry configured).
+    pub expires_at_ledger: Option<u32>,
+    /// Remaining ledgers until `expires_at_ledger`; 0 when already expired or
+    /// no expiry is configured. Frontends convert this into a day countdown.
+    pub expires_in_ledgers: u32,
+    /// True while a supplier-created shipment still awaits the buyer's
+    /// `accept_shipment` funding call (#399).
+    pub pending_funding: bool,
 }
 
 /// #577 – Outcome recorded for a dispute once it terminates.
@@ -1643,6 +1651,21 @@ pub enum DataKeyExt4 {
     // ── Granular per-operation pause flags ────────────────────────────────
     /// Granular per-operation pause flag: Symbol -> bool.
     OperationPaused(Symbol),
+
+    // ── #399/#400 Supplier proposals & funding expiry ────────────────────
+    /// Admin-configured number of ledgers a supplier-created shipment may stay
+    /// unfunded before it expires automatically (0/unset = default constant).
+    FundingExpiryLedgers,
+    /// Present while a supplier-created shipment awaits buyer funding (#399).
+    UnfundedProposal(String),
+    /// Buyer-facing list of shipment IDs awaiting the buyer's `accept_shipment`.
+    BuyerPendingProposals(Address),
+    /// Supplier collateral requested by a proposal but not yet transferred;
+    /// moved into `DataKey::SupplierCollateral` when the buyer funds the escrow.
+    PendingSupplierCollateral(String),
+    /// One-shot instance flag set by `propose_shipment` so `create_shipment`
+    /// records the shipment without pulling escrow funds.
+    SkipFunding,
 }
 
 /// #549 – Pending proposal to move a shipment's `expires_at_ledger` later.
@@ -6945,7 +6968,7 @@ impl StellarSettleContract {
         let dispute_bond_amount = options.dispute_bond_amount + scaled_bond;
         let logistics_fee_bps = options.logistics_fee_bps;
         let supplier_collateral = options.supplier_collateral;
-        let expires_at_ledger = options.expires_at_ledger;
+        let mut expires_at_ledger = options.expires_at_ledger;
 
         let metadata_hash = options.metadata_hash;
         let referrer = options.referrer;
@@ -6996,6 +7019,18 @@ impl StellarSettleContract {
             for i in 0..buyers.len() {
                 buyers.get(i).unwrap().require_auth();
             }
+        }
+
+        // #399: `propose_shipment` sets a one-shot flag so this entry point
+        // records the shipment without pulling escrow funds from the buyer;
+        // `accept_shipment` performs the transfer later.
+        let skip_funding: bool = env
+            .storage()
+            .instance()
+            .get(&DataKeyExt4::SkipFunding)
+            .unwrap_or(false);
+        if skip_funding {
+            env.storage().instance().remove(&DataKeyExt4::SkipFunding);
         }
 
         // Supplier must authorise creation when they are required to lock collateral.
@@ -7290,98 +7325,133 @@ impl StellarSettleContract {
         }
 
         // Transfer total_amount from the primary buyer (index 0).
+        // #399: proposals skip this entire funding block; the buyer funds the
+        // same amounts later through `accept_shipment`.
         let primary_buyer = buyers.get(0).unwrap();
 
-        // #398: Enforce the buyer's rolling-window spending limit, if configured.
-        Self::check_and_record_buyer_spending(&env, &primary_buyer, total_amount);
-
-        // #472: Enforce the per-supplier creation rate limit (exempt suppliers skip
-        // only this check; all validation above still applies to them).
-        Self::check_and_record_shipment_creation(&env, &supplier);
-
-        let token_client = token::Client::new(&env, &token);
-        let fund_from_vault = options.fund_from_vault;
-        let bond_total = if dispute_bond_amount > 0 {
-            dispute_bond_amount * milestones.len() as i128
+        if skip_funding {
+            // Record the proposal-specific state instead of moving funds.
+            env.storage().persistent().set(
+                &DataKeyExt4::UnfundedProposal(shipment_id.clone()),
+                &true,
+            );
+            env.storage().persistent().extend_ttl(
+                &DataKeyExt4::UnfundedProposal(shipment_id.clone()),
+                constants::TTL_INITIAL_LEDGERS,
+                constants::TTL_MAX_LEDGERS,
+            );
+            if supplier_collateral > 0 {
+                env.storage().persistent().set(
+                    &DataKeyExt4::PendingSupplierCollateral(shipment_id.clone()),
+                    &supplier_collateral,
+                );
+                env.storage().persistent().extend_ttl(
+                    &DataKeyExt4::PendingSupplierCollateral(shipment_id.clone()),
+                    constants::TTL_INITIAL_LEDGERS,
+                    constants::TTL_MAX_LEDGERS,
+                );
+            }
+            // #400: unfunded proposals expire automatically after the
+            // admin-configured funding window unless an explicit expiry was set.
+            let funding_expiry = Self::funding_expiry_ledgers(&env);
+            if expires_at_ledger.is_none() && funding_expiry > 0 {
+                expires_at_ledger = Some(env.ledger().sequence() + funding_expiry);
+            }
+            for i in 0..buyers.len() {
+                Self::add_to_pending_proposals(&env, &buyers.get(i).unwrap(), &shipment_id);
+            }
         } else {
-            0
-        };
-        let buyer_funding = total_amount
-            + bond_total
-            + if early_bonus_pool > 0 {
-                early_bonus_pool
+            // #398: Enforce the buyer's rolling-window spending limit, if configured.
+            Self::check_and_record_buyer_spending(&env, &primary_buyer, total_amount);
+
+            // #472: Enforce the per-supplier creation rate limit (exempt suppliers skip
+            // only this check; all validation above still applies to them).
+            Self::check_and_record_shipment_creation(&env, &supplier);
+
+            let token_client = token::Client::new(&env, &token);
+            let fund_from_vault = options.fund_from_vault;
+            let bond_total = if dispute_bond_amount > 0 {
+                dispute_bond_amount * milestones.len() as i128
             } else {
                 0
             };
+            let buyer_funding = total_amount
+                + bond_total
+                + if early_bonus_pool > 0 {
+                    early_bonus_pool
+                } else {
+                    0
+                };
 
-        let pending_allowance: Option<(Address, Address)> = env
-            .storage()
-            .instance()
-            .get(&DataKeyExt4::PendingAllowance);
-        if pending_allowance.is_some() {
-            env.storage()
-                .instance()
-                .remove(&DataKeyExt4::PendingAllowance);
-        }
-
-        if let Some((spender, from)) = pending_allowance {
-            token_client.transfer_from(
-                &spender,
-                &from,
-                &env.current_contract_address(),
-                &buyer_funding,
-            );
-        } else if fund_from_vault {
-            // #561: Debit the buyer's vault instead of pulling tokens from their wallet.
-            Self::debit_vault(&env, &primary_buyer, &token, buyer_funding);
-            env.storage()
-                .persistent()
-                .set(&DataKeyExt4::FundFromVault(shipment_id.clone()), &true);
-        } else {
-            token_client.transfer(
-                &primary_buyer,
-                &env.current_contract_address(),
-                &total_amount,
-            );
-            if bond_total > 0 {
-                token_client.transfer(
-                    &primary_buyer,
-                    &env.current_contract_address(),
-                    &bond_total,
-                );
-            }
-            if early_bonus_pool > 0 {
-                token_client.transfer(
-                    &primary_buyer,
-                    &env.current_contract_address(),
-                    &early_bonus_pool,
-                );
-            }
-        }
-
-        // Lock supplier collateral: transfer from supplier and store separately.
-        // #397: Scale the requirement down per the supplier's reputation-derived tier.
-        // New suppliers (no history) or Bronze suppliers pay the unmodified base amount.
-        if supplier_collateral > 0 {
-            let col_token = env
+            let pending_allowance: Option<(Address, Address)> = env
                 .storage()
-                .persistent()
-                .get::<DataKeyExt4, Address>(&DataKeyExt4::CollateralToken(shipment_id.clone()))
-                .unwrap_or_else(|| token.clone());
-            let effective_collateral =
-                Self::apply_tier_collateral_discount(&env, &supplier, supplier_collateral);
-            if effective_collateral > 0 {
-                let col_token_client = token::Client::new(&env, &col_token);
-                col_token_client.transfer(
-                    &supplier,
+                .instance()
+                .get(&DataKeyExt4::PendingAllowance);
+            if pending_allowance.is_some() {
+                env.storage()
+                    .instance()
+                    .remove(&DataKeyExt4::PendingAllowance);
+            }
+
+            if let Some((spender, from)) = pending_allowance {
+                token_client.transfer_from(
+                    &spender,
+                    &from,
                     &env.current_contract_address(),
+                    &buyer_funding,
+                );
+            } else if fund_from_vault {
+                // #561: Debit the buyer's vault instead of pulling tokens from their wallet.
+                Self::debit_vault(&env, &primary_buyer, &token, buyer_funding);
+                env.storage()
+                    .persistent()
+                    .set(&DataKeyExt4::FundFromVault(shipment_id.clone()), &true);
+            } else {
+                token_client.transfer(
+                    &primary_buyer,
+                    &env.current_contract_address(),
+                    &total_amount,
+                );
+                if bond_total > 0 {
+                    token_client.transfer(
+                        &primary_buyer,
+                        &env.current_contract_address(),
+                        &bond_total,
+                    );
+                }
+                if early_bonus_pool > 0 {
+                    token_client.transfer(
+                        &primary_buyer,
+                        &env.current_contract_address(),
+                        &early_bonus_pool,
+                    );
+                }
+            }
+
+            // Lock supplier collateral: transfer from supplier and store separately.
+            // #397: Scale the requirement down per the supplier's reputation-derived tier.
+            // New suppliers (no history) or Bronze suppliers pay the unmodified base amount.
+            if supplier_collateral > 0 {
+                let col_token = env
+                    .storage()
+                    .persistent()
+                    .get::<DataKeyExt4, Address>(&DataKeyExt4::CollateralToken(shipment_id.clone()))
+                    .unwrap_or_else(|| token.clone());
+                let effective_collateral =
+                    Self::apply_tier_collateral_discount(&env, &supplier, supplier_collateral);
+                if effective_collateral > 0 {
+                    let col_token_client = token::Client::new(&env, &col_token);
+                    col_token_client.transfer(
+                        &supplier,
+                        &env.current_contract_address(),
+                        &effective_collateral,
+                    );
+                }
+                env.storage().persistent().set(
+                    &DataKey::SupplierCollateral(shipment_id.clone()),
                     &effective_collateral,
                 );
             }
-            env.storage().persistent().set(
-                &DataKey::SupplierCollateral(shipment_id.clone()),
-                &effective_collateral,
-            );
         }
 
         // Normalise milestones: clear caller-supplied runtime state but preserve deadline fields.
@@ -7725,21 +7795,26 @@ impl StellarSettleContract {
         // Add to the Active status index.
         Self::add_to_status_index(&env, ShipmentStatus::Active, &shipment_id);
 
-        // Update total escrowed value for this token.
-        let current_escrowed: i128 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::TotalEscrowed(token.clone()))
-            .unwrap_or(0);
-        env.storage().persistent().set(
-            &DataKey::TotalEscrowed(token.clone()),
-            &(current_escrowed + total_amount),
-        );
+        // Update total escrowed value for this token. Proposals contribute no
+        // escrowed value until the buyer funds them via accept_shipment (#399).
+        if !skip_funding {
+            let current_escrowed: i128 = env
+                .storage()
+                .persistent()
+                .get(&DataKey::TotalEscrowed(token.clone()))
+                .unwrap_or(0);
+            env.storage().persistent().set(
+                &DataKey::TotalEscrowed(token.clone()),
+                &(current_escrowed + total_amount),
+            );
+        }
 
         // Update contract stats.
         let mut stats = ctx.contract_stats;
         stats.total_shipments += 1;
-        stats.total_volume += total_amount;
+        if !skip_funding {
+            stats.total_volume += total_amount;
+        }
         env.storage()
             .instance()
             .set(&DataKey::ContractStats, &stats);
@@ -7767,7 +7842,268 @@ impl StellarSettleContract {
             shipment.total_amount,
         );
 
+        // #399: proposals additionally announce themselves so buyer dashboards
+        // can surface shipments awaiting their funding approval.
+        if skip_funding {
+            env.events().publish(
+                (Symbol::new(&env, "shipment_proposed"), shipment_id.clone()),
+                (shipment.supplier.clone(), shipment.total_amount),
+            );
+        }
+
         shipment_id
+    }
+
+    // ----------------------------------------------------------
+    // #399 — SUPPLIER-INITIATED SHIPMENT PROPOSALS
+    // ----------------------------------------------------------
+
+    /// Supplier-created shipment proposal (#399).
+    ///
+    /// Mirrors `create_shipment` — same arguments, same validation, same
+    /// storage shape — except that no escrow funds move. The shipment is
+    /// recorded with the `UnfundedProposal` marker and appears in each named
+    /// buyer's pending-proposal list until one of them calls `accept_shipment`
+    /// to fund the escrow, or the proposal expires (#400).
+    pub fn propose_shipment(
+        env: Env,
+        shipment_id: String,
+        buyers: Vec<Address>,
+        supplier: Address,
+        logistics: Address,
+        arbiter: Address,
+        token: Address,
+        total_amount: i128,
+        milestones: Vec<Milestone>,
+        options: ShipmentOptions,
+    ) -> String {
+        env.storage()
+            .instance()
+            .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
+        Self::assert_operation_not_paused(&env, Symbol::new(&env, "propose"));
+
+        // Only the supplier initiates this flow; buyer signatures are collected
+        // at funding time by `accept_shipment`.
+        supplier.require_auth();
+
+        if buyers.is_empty() {
+            panic!("at least one buyer is required");
+        }
+        if total_amount < constants::MIN_SHIPMENT_AMOUNT {
+            panic!("amount must be greater than zero");
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::Shipment(shipment_id.clone()))
+        {
+            panic!("shipment already exists");
+        }
+
+        // One-shot flags consumed by create_shipment: skip buyer auth (the
+        // buyers have not agreed to anything yet) and skip escrow funding.
+        env.storage()
+            .instance()
+            .set(&DataKeyExt4::SkipBuyerAuth, &true);
+        env.storage().instance().set(&DataKeyExt4::SkipFunding, &true);
+
+        Self::create_shipment(
+            env,
+            shipment_id,
+            buyers,
+            supplier,
+            logistics,
+            arbiter,
+            token,
+            total_amount,
+            milestones,
+            options,
+        )
+    }
+
+    /// Buyer approval of a supplier-created proposal (#399).
+    ///
+    /// The named buyer funds the escrow exactly as `create_shipment` would
+    /// have (total amount plus any dispute bonds and early-bonus pool), locks
+    /// any requested supplier collateral, and clears the proposal marker so
+    /// milestone/dispute flows become available. Panics with
+    /// `"ShipmentExpired"` when the funding window has already elapsed (#400),
+    /// and with `"ShipmentNotFunded"` for shipments that were funded at
+    /// creation.
+    pub fn accept_shipment(env: Env, buyer: Address, shipment_id: String) {
+        env.storage()
+            .instance()
+            .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
+        Self::assert_operation_not_paused(&env, Symbol::new(&env, "accept"));
+
+        buyer.require_auth();
+
+        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        Self::assert_shipment_funded(&env, &shipment_id);
+        if shipment.status != ShipmentStatus::Active {
+            panic!("shipment is not active");
+        }
+        Self::assert_is_buyer(&shipment, &buyer);
+        // #400: expiry boundary — the ledger named by expires_at_ledger is the
+        // last ledger on which funding is still allowed; anything after it fails.
+        if Self::expire_shipment_if_due(&env, &mut shipment) {
+            panic!("ShipmentExpired");
+        }
+
+        let token_client = token::Client::new(&env, &shipment.token);
+        let bond_total = if shipment.dispute_bond_amount > 0 {
+            shipment.dispute_bond_amount * shipment.milestones.len() as i128
+        } else {
+            0
+        };
+        let funding = shipment.total_amount + bond_total + shipment.early_bonus_pool;
+
+        token_client.transfer(
+            &buyer,
+            &env.current_contract_address(),
+            &funding,
+        );
+
+        // Lock the supplier collateral the proposal requested (#399).
+        let requested_collateral: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKeyExt4::PendingSupplierCollateral(shipment_id.clone()))
+            .unwrap_or(0);
+        if requested_collateral > 0 {
+            let effective_collateral = Self::apply_tier_collateral_discount(
+                &env,
+                &shipment.supplier,
+                requested_collateral,
+            );
+            if effective_collateral > 0 {
+                shipment.supplier.require_auth();
+                token_client.transfer(
+                    &shipment.supplier,
+                    &env.current_contract_address(),
+                    &effective_collateral,
+                );
+            }
+            env.storage().persistent().set(
+                &DataKey::SupplierCollateral(shipment_id.clone()),
+                &effective_collateral,
+            );
+            env.storage().persistent().remove(
+                &DataKeyExt4::PendingSupplierCollateral(shipment_id.clone()),
+            );
+        }
+
+        // Proposal is now funded: drop the marker and the pending lists.
+        env.storage()
+            .persistent()
+            .remove(&DataKeyExt4::UnfundedProposal(shipment_id.clone()));
+        for i in 0..shipment.buyers.len() {
+            Self::remove_from_pending_proposals(
+                &env,
+                &shipment.buyers.get(i).unwrap(),
+                &shipment_id,
+            );
+        }
+
+        // Record the funded escrow in the token / stats counters.
+        let current_escrowed: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TotalEscrowed(shipment.token.clone()))
+            .unwrap_or(0);
+        env.storage().persistent().set(
+            &DataKey::TotalEscrowed(shipment.token.clone()),
+            &(current_escrowed + shipment.total_amount),
+        );
+        let mut stats: ContractStats = env
+            .storage()
+            .instance()
+            .get(&DataKey::ContractStats)
+            .unwrap_or(ContractStats {
+                total_shipments: 0,
+                total_volume: 0,
+                total_disputes: 0,
+                completed_shipments: 0,
+            });
+        stats.total_volume += shipment.total_amount;
+        env.storage()
+            .instance()
+            .set(&DataKey::ContractStats, &stats);
+
+        Self::append_audit_entry(
+            &env,
+            &mut shipment,
+            buyer.clone(),
+            Symbol::new(&env, "shipment_accepted"),
+            Symbol::new(&env, "accept_shipment"),
+        );
+        env.storage()
+            .persistent()
+            .set(&DataKey::Shipment(shipment_id.clone()), &shipment);
+        env.storage().persistent().extend_ttl(
+            &DataKey::Shipment(shipment_id.clone()),
+            constants::TTL_INITIAL_LEDGERS,
+            constants::TTL_MAX_LEDGERS,
+        );
+
+        env.events().publish(
+            (Symbol::new(&env, "shipment_accepted"), shipment_id.clone()),
+            (buyer, shipment.supplier.clone(), shipment.total_amount),
+        );
+    }
+
+    /// Shipment IDs awaiting the given buyer's `accept_shipment` (#399).
+    /// Read-only; returns an empty vector when the buyer has no proposals.
+    pub fn get_pending_proposals(env: Env, buyer: Address) -> Vec<String> {
+        env.storage()
+            .instance()
+            .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
+        env.storage()
+            .persistent()
+            .get(&DataKeyExt4::BuyerPendingProposals(buyer))
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+
+    /// True when the shipment is a supplier proposal whose escrow is still
+    /// unfunded (#399).
+    pub fn is_shipment_pending_funding(env: Env, shipment_id: String) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKeyExt4::UnfundedProposal(shipment_id))
+    }
+
+    // ----------------------------------------------------------
+    // #400 — AUTOMATIC SHIPMENT EXPIRY
+    // ----------------------------------------------------------
+
+    /// Admin-configured number of ledgers a supplier-created proposal may stay
+    /// unfunded before it expires automatically (#399 / #400).
+    /// 0 restores the compiled default (`DEFAULT_FUNDING_EXPIRY_LEDGERS`).
+    pub fn set_funding_expiry_ledgers(env: Env, admin: Address, ledgers: u32) {
+        admin.require_auth();
+        Self::assert_admin(&env, &admin);
+        env.storage()
+            .instance()
+            .set(&DataKeyExt4::FundingExpiryLedgers, &ledgers);
+    }
+
+    /// Effective funding-expiry window in ledgers (#400).
+    pub fn get_funding_expiry_ledgers(env: Env) -> u32 {
+        Self::funding_expiry_ledgers(&env)
+    }
+
+    /// Lazily expires a shipment whose `expires_at_ledger` has passed (#400).
+    ///
+    /// Returns true when the shipment transitioned to `Expired` during this
+    /// call. Funded shipments additionally have their remaining escrow
+    /// returned to the primary buyer (and locked collateral to the supplier),
+    /// mirroring `claim_deadline_refund`; unfunded proposals simply close out.
+    pub fn check_shipment_expiry(env: Env, shipment_id: String) -> bool {
+        env.storage()
+            .instance()
+            .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
+        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        Self::expire_shipment_if_due(&env, &mut shipment)
     }
 
     // ----------------------------------------------------------
@@ -7785,7 +8121,7 @@ impl StellarSettleContract {
             panic!("additional_amount must be greater than zero");
         }
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("top-up disallowed: shipment is not active");
@@ -8273,7 +8609,7 @@ impl StellarSettleContract {
             .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
         Self::assert_operation_not_paused(&env, Symbol::new(&env, "advance"));
 
-        let shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -8745,7 +9081,7 @@ impl StellarSettleContract {
             .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
         Self::assert_not_paused(&env);
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -9460,6 +9796,10 @@ impl StellarSettleContract {
         let ctx = Self::fetch_confirm_milestone_ctx(&env, &shipment_id);
         let mut shipment = ctx.shipment;
         Self::assert_token_not_depegged(&env, &shipment.token);
+        Self::assert_shipment_funded(&env, &shipment_id);
+        if Self::expire_shipment_if_due(&env, &mut shipment) {
+            panic!("ShipmentExpired");
+        }
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -10358,7 +10698,7 @@ impl StellarSettleContract {
     pub fn raise_dispute(env: Env, buyer: Address, shipment_id: String, milestone_index: u32) {
         Self::assert_operation_not_paused(&env, Symbol::new(&env, "dispute"));
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -12183,7 +12523,7 @@ impl StellarSettleContract {
         shipment_id: &String,
         reason: Option<String>,
     ) {
-        let mut shipment = Self::get_shipment_internal(env, shipment_id);
+        let mut shipment = Self::load_shipment_for_action(env, shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -12308,7 +12648,7 @@ impl StellarSettleContract {
         Self::assert_not_paused(&env);
         supplier.require_auth();
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -14428,7 +14768,7 @@ impl StellarSettleContract {
         Self::assert_not_paused(&env);
         caller.require_auth();
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
         }
@@ -14665,7 +15005,7 @@ impl StellarSettleContract {
     ) {
         Self::assert_operation_not_paused(&env, Symbol::new(&env, "claim"));
 
-        let mut shipment = Self::get_shipment_internal(&env, &shipment_id);
+        let mut shipment = Self::load_shipment_for_action(&env, &shipment_id);
 
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -17144,7 +17484,7 @@ impl StellarSettleContract {
             .instance()
             .extend_ttl(constants::TTL_INITIAL_LEDGERS, constants::TTL_MAX_LEDGERS);
         let shipment = Self::get_shipment_internal(&env, &shipment_id);
-        Self::build_shipment_summary(&shipment)
+        Self::build_shipment_summary(&env, &shipment)
     }
 
     /// Batch variant of `get_shipment_summary`. Unknown IDs are silently
@@ -17164,7 +17504,7 @@ impl StellarSettleContract {
                 .persistent()
                 .get::<DataKey, Shipment>(&DataKey::Shipment(id))
             {
-                result.push_back(Self::build_shipment_summary(&shipment));
+                result.push_back(Self::build_shipment_summary(&env, &shipment));
             }
         }
         result
@@ -19171,6 +19511,177 @@ impl StellarSettleContract {
             .unwrap_or_else(|| panic!("shipment not found"))
     }
 
+    /// Loads a shipment and applies the shared #399 / #400 action guards:
+    /// unfunded proposals reject with `"ShipmentNotFunded"`, and shipments past
+    /// their expiry ledger are lazily expired (rejecting with
+    /// `"ShipmentExpired"`).
+    fn load_shipment_for_action(env: &Env, shipment_id: &String) -> Shipment {
+        let mut shipment = Self::get_shipment_internal(env, shipment_id);
+        Self::assert_shipment_funded(env, shipment_id);
+        if Self::expire_shipment_if_due(env, &mut shipment) {
+            panic!("ShipmentExpired");
+        }
+        shipment
+    }
+
+    /// #399: state-changing entry points are unavailable on supplier-created
+    /// proposals until a buyer funds them through `accept_shipment`.
+    fn assert_shipment_funded(env: &Env, shipment_id: &String) {
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKeyExt4::UnfundedProposal(shipment_id.clone()))
+        {
+            panic!("ShipmentNotFunded");
+        }
+    }
+
+    /// #400: number of ledgers a proposal may stay unfunded before expiring.
+    fn funding_expiry_ledgers(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKeyExt4::FundingExpiryLedgers)
+            .unwrap_or(constants::DEFAULT_FUNDING_EXPIRY_LEDGERS)
+    }
+
+    /// #399: append a shipment ID to a buyer's pending-proposal list.
+    fn add_to_pending_proposals(env: &Env, buyer: &Address, shipment_id: &String) {
+        let key = DataKeyExt4::BuyerPendingProposals(buyer.clone());
+        let mut list: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| Vec::new(env));
+        for i in 0..list.len() {
+            if list.get(i).unwrap() == *shipment_id {
+                return;
+            }
+        }
+        list.push_back(shipment_id.clone());
+        env.storage().persistent().set(&key, &list);
+        env.storage().persistent().extend_ttl(
+            &key,
+            constants::TTL_INITIAL_LEDGERS,
+            constants::TTL_MAX_LEDGERS,
+        );
+    }
+
+    /// #399: drop a shipment ID from a buyer's pending-proposal list.
+    fn remove_from_pending_proposals(env: &Env, buyer: &Address, shipment_id: &String) {
+        let key = DataKeyExt4::BuyerPendingProposals(buyer.clone());
+        let list: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| Vec::new(env));
+        let mut new_list: Vec<String> = Vec::new(env);
+        for i in 0..list.len() {
+            let id = list.get(i).unwrap();
+            if id != *shipment_id {
+                new_list.push_back(id);
+            }
+        }
+        env.storage().persistent().set(&key, &new_list);
+    }
+
+    /// #400: lazily transition a shipment to `Expired` once its expiry ledger
+    /// has passed. Boundary rule: the ledger equal to `expires_at_ledger` is
+    /// the last valid ledger, so expiry fires strictly after it. Returns true
+    /// when the shipment was expired by this call.
+    fn expire_shipment_if_due(env: &Env, shipment: &mut Shipment) -> bool {
+        if shipment.status != ShipmentStatus::Active {
+            return false;
+        }
+        let Some(expiry) = shipment.expires_at_ledger else {
+            return false;
+        };
+        if env.ledger().sequence() <= expiry {
+            return false;
+        }
+
+        let shipment_id = shipment.id.clone();
+        let unfunded = env
+            .storage()
+            .persistent()
+            .has(&DataKeyExt4::UnfundedProposal(shipment_id.clone()));
+
+        if unfunded {
+            // #399: proposal never funded — close it out without any transfers.
+            env.storage()
+                .persistent()
+                .remove(&DataKeyExt4::UnfundedProposal(shipment_id.clone()));
+            env.storage().persistent().remove(
+                &DataKeyExt4::PendingSupplierCollateral(shipment_id.clone()),
+            );
+            for i in 0..shipment.buyers.len() {
+                Self::remove_from_pending_proposals(
+                    env,
+                    &shipment.buyers.get(i).unwrap(),
+                    &shipment_id,
+                );
+            }
+        } else {
+            // Funded shipment: return the remaining escrow to the primary buyer
+            // and release any locked supplier collateral (#400).
+            let primary_buyer = shipment.buyers.get(0).unwrap();
+            let token_client = token::Client::new(env, &shipment.token);
+            let refund_amount = shipment.total_amount
+                - shipment.released_amount
+                - shipment.total_advanced_amount;
+            if refund_amount > 0 {
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &primary_buyer,
+                    &refund_amount,
+                );
+            }
+            let collateral: i128 = env
+                .storage()
+                .persistent()
+                .get(&DataKey::SupplierCollateral(shipment_id.clone()))
+                .unwrap_or(0);
+            if collateral > 0 {
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &shipment.supplier,
+                    &collateral,
+                );
+                env.storage()
+                    .persistent()
+                    .remove(&DataKey::SupplierCollateral(shipment_id.clone()));
+            }
+            if refund_amount > 0 {
+                let current_escrowed: i128 = env
+                    .storage()
+                    .persistent()
+                    .get(&DataKey::TotalEscrowed(shipment.token.clone()))
+                    .unwrap_or(0);
+                env.storage().persistent().set(
+                    &DataKey::TotalEscrowed(shipment.token.clone()),
+                    &(current_escrowed - refund_amount).max(0),
+                );
+            }
+        }
+
+        Self::move_shipment_status_index(
+            env,
+            ShipmentStatus::Active,
+            ShipmentStatus::Expired,
+            &shipment_id,
+        );
+        shipment.status = ShipmentStatus::Expired;
+        shipment.cancellation_reason =
+            Vec::from_array(env, [CancellationReason::DeadlineRefund]);
+        env.storage()
+            .persistent()
+            .set(&DataKey::Shipment(shipment_id.clone()), shipment);
+        env.events().publish(
+            (Symbol::new(env, "shipment_expired"), shipment_id.clone()),
+            (expiry, env.ledger().sequence()),
+        );
+        true
+    }
+
     fn append_audit_entry(
         env: &Env,
         shipment: &mut Shipment,
@@ -19204,7 +19715,11 @@ impl StellarSettleContract {
     /// dropping `audit_log` and `milestones` (the two vectors that can grow
     /// unbounded / with milestone count) so callers who only need headline
     /// fields don't pay to deserialize them.
-    fn build_shipment_summary(shipment: &Shipment) -> ShipmentSummary {
+    fn build_shipment_summary(env: &Env, shipment: &Shipment) -> ShipmentSummary {
+        let expires_in_ledgers = shipment
+            .expires_at_ledger
+            .map(|expiry| expiry.saturating_sub(env.ledger().sequence()))
+            .unwrap_or(0);
         ShipmentSummary {
             id: shipment.id.clone(),
             status: shipment.status.clone(),
@@ -19216,6 +19731,12 @@ impl StellarSettleContract {
             milestone_count: shipment.milestones.len(),
             open_disputes: shipment.open_dispute_count,
             created_at: shipment.created_at,
+            expires_at_ledger: shipment.expires_at_ledger,
+            expires_in_ledgers,
+            pending_funding: env
+                .storage()
+                .persistent()
+                .has(&DataKeyExt4::UnfundedProposal(shipment.id.clone())),
         }
     }
 
@@ -22164,6 +22685,7 @@ mod test_arbiter_repetition_guard;
 mod test_trade_proof;
 mod test_pause_notice;
 mod test_expiry_extension;
+mod test_feat_issues_399_400;
 #[path = "../tests/fuzz/milestone_payee_splits.rs"]
 mod test_milestone_payee_splits_fuzz;
 mod test_buyer_cap_collateral_merge;

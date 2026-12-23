@@ -46,6 +46,8 @@ import {
 } from "./lib/stellar";
 import { BulkActionsToolbar } from "./components/BulkActionsToolbar";
 import { DisputeForm } from "./components/DisputeForm";
+import { ExpiryCountdown } from "./components/ExpiryCountdown";
+import { PendingProposals } from "./components/PendingProposals";
 import { RatingPrompt } from "./components/RatingPrompt";
 import { StatusPill } from "./components/StatusPill";
 import { WarrantyPanel } from "./components/WarrantyPanel";
@@ -603,6 +605,7 @@ function App() {
                   <div className="shipment-ref"><span className="shipment-icon"><FileSearch size={18} /></span><span><strong>{shipment.id}</strong><small>Created at ledger {shipment.created_at.toLocaleString()}</small></span></div>
                   <EscrowBalanceHeader loading={escrowLoading} balance={escrowBalance} totalAmount={shipment.total_amount} />
                   <StatusPill status={status} />
+                  <ExpiryCountdown expiresInLedgers={shipment.expires_in_ledgers} pendingFunding={shipment.pending_funding} />
                 </div>
                 <div className="detail-grid">
                   <div><span>ESCROW TOTAL</span><strong>{amount(shipment.total_amount)} <small>units</small></strong></div>
@@ -675,6 +678,8 @@ function App() {
           </div>
 
           <CreateShipmentForm wallet={wallet} onStart={handleActionStart} onCreated={(id, hash) => handleActionComplete(`Shipment ${id} created · ${hash.slice(0, 12)}…`, id)} onError={handleActionError} />
+
+          <PendingProposals wallet={wallet} onStart={handleActionStart} onAccepted={(id, hash) => handleActionComplete(`Shipment ${id} funded · ${hash.slice(0, 12)}…`, id)} onError={handleActionError} />
 
           <section className="panel table-panel">
             <div className="panel-heading table-heading">
