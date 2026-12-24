@@ -1,4 +1,5 @@
 import type { rpc } from "@stellar/stellar-sdk";
+import { trace, SpanStatusCode, type Span } from "@opentelemetry/api";
 
 type EventsPage = Awaited<ReturnType<rpc.Server["getEvents"]>>;
 export type ContractEvent = EventsPage["events"][number];
@@ -14,6 +15,28 @@ type RpcClient = Pick<rpc.Server, "getHealth" | "getEvents">;
 type Logger = { info(data: object, message: string): void; warn(data: object, message: string): void };
 
 const PARTIAL_DISPUTE_TOPIC = "PartialDisputeOpened";
+const tracer = trace.getTracer("event-monitor");
+
+// Wraps a Soroban RPC call in a child span recording its latency and outcome.
+async function traceRpc<T>(method: string, fn: () => Promise<T>): Promise<T> {
+  return tracer.startActiveSpan(`soroban.rpc.${method}`, async (span: Span) => {
+    const start = Date.now();
+    try {
+      const result = await fn();
+      span.setAttribute("rpc.method", method);
+      span.setAttribute("rpc.duration_ms", Date.now() - start);
+      return result;
+    } catch (err) {
+      span.setAttribute("rpc.method", method);
+      span.setAttribute("rpc.duration_ms", Date.now() - start);
+      span.recordException(err as Error);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: String(err) });
+      throw err;
+    } finally {
+      span.end();
+    }
+  });
+}
 
 function toBigInt(value: unknown): bigint {
   if (typeof value === "bigint") return value;
@@ -133,7 +156,7 @@ export class EventMonitor {
   async scan(): Promise<void> {
     const retry = this.options.retry ?? RETRY_DEFAULTS;
     const health = await withRetry(
-      () => this.options.rpc.getHealth(),
+      () => traceRpc("getHealth", () => this.options.rpc.getHealth()),
       this.options.log, "getHealth", retry,
     );
     const { oldestLedger, latestLedger } = health;
@@ -170,8 +193,8 @@ export class EventMonitor {
       this.range ??= { start: next, end: Math.min(next + 1000, latestLedger + 1) };
       const range = this.range;
       const page = range.cursor
-        ? await withRetry(() => this.options.rpc.getEvents({ cursor: range.cursor, filters, limit: 100 }), this.options.log, "getEvents", retry)
-        : await withRetry(() => this.options.rpc.getEvents({ startLedger: range.start, endLedger: range.end, filters, limit: 100 }), this.options.log, "getEvents", retry);
+        ? await withRetry(() => traceRpc("getEvents", () => this.options.rpc.getEvents({ cursor: range.cursor, filters, limit: 100 })), this.options.log, "getEvents", retry)
+        : await withRetry(() => traceRpc("getEvents", () => this.options.rpc.getEvents({ startLedger: range.start, endLedger: range.end, filters, limit: 100 })), this.options.log, "getEvents", retry);
       let reachedEnd = false;
       for (const event of page.events) {
         // Cursor requests cannot also carry endLedger. Stop at the captured
@@ -190,23 +213,6 @@ export class EventMonitor {
         this.options.process(event);
       }
       if (reachedEnd || page.events.length < 100) {
-        const state = { ...this.checkpoint, lastScannedLedger: range.end - 1 };
-        // Event writes happen first; advancing only after a complete range
-        // makes crash/retry delivery at-least-once (the DB deduplicates IDs).
-        this.options.save(state);
-        this.checkpoint = state;
-        this.range = undefined;
-        next = state.lastScannedLedger + 1;
-      } else {
-        if (!page.cursor || page.cursor === range.cursor) {
-          throw new Error("RPC event pagination did not advance; checkpoint retained");
-        }
-        range.cursor = page.cursor;
-      }
-    }
-    if (!this.startupComplete && this.checkpoint.lastScannedLedger! >= this.target!) {
-      this.startupComplete = true;
-      this.options.log.info({ lastScannedLedger: this.lastScannedLedger }, "Startup event backfill complete");
-    }
-  }
-}
+        const state = { ...this.checkpoint, lastScannedLedger: range.end - 1
+
+/* … truncated 770 chars — edit only what you need near the top … */
