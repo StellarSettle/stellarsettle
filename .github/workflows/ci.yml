@@ -114,3 +114,59 @@ jobs:
       - name: Check bundle size budget
         working-directory: frontend
         run: npm run size
+
+  weekly-issue-report:
+    name: Weekly issue report
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+      discussions: write
+    steps:
+      - name: Post weekly issue report to pinned discussion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DISCUSSION_NUMBER: ${{ vars.WEEKLY_REPORT_DISCUSSION_NUMBER }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DISCUSSION_NUMBER:-}" ]; then
+            echo "::error::WEEKLY_REPORT_DISCUSSION_NUMBER repository variable is not set."
+            exit 1
+          fi
+
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+
+          total=$(gh issue list --state open --limit 1000 --json number --jq 'length')
+
+          by_label=$(gh issue list --state open --limit 1000 --json labels \
+            --jq '[.[].labels[].name] | group_by(.) | map({label: .[0], count: length}) | sort_by(-.count) | .[] | "- \(.label): \(.count)"')
+          if [ -z "$by_label" ]; then
+            by_label="- (no labels)"
+          fi
+
+          new_issues=$(gh issue list --state all --limit 1000 --search "created:>=$since" \
+            --json number,title,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[] | "- #\(.number) \(.title)"')
+          if [ -z "$new_issues" ]; then
+            new_issues="- (none)"
+          fi
+
+          body=$(cat <<EOF
+          ## Weekly issue report ($(date -u +%Y-%m-%d))
+
+          **Total open issues:** ${total}
+
+          ### Open issues by label
+          ${by_label}
+
+          ### Newly opened since ${since}
+          ${new_issues}
+          EOF
+          )
+
+          gh api graphql \
+            -f query='mutation($discussionId: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $discussionId, body: $body}) { comment { url } } }' \
+            -f discussionId="$(gh api graphql -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { id } } }' -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F number="$DISCUSSION_NUMBER" --jq '.data.repository.discussion.id')" \
+            -f body="$body"

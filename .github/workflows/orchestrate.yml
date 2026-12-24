@@ -7,6 +7,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly CI report (#418): every Monday at 08:00 UTC
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -170,3 +174,47 @@ jobs:
             exit 1
           fi
           echo "✅ All packages passed"
+
+  # Weekly CI report (#418): posts open issue counts by label to a pinned Discussion
+  weekly-report:
+    name: Weekly Issue Report
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: read
+      discussions: write
+    steps:
+      - name: Post weekly issue report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DISCUSSION_NUMBER: ${{ vars.WEEKLY_REPORT_DISCUSSION_NUMBER }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISCUSSION_NUMBER:-}" ]; then
+            echo "WEEKLY_REPORT_DISCUSSION_NUMBER repository variable is not set" >&2
+            exit 1
+          fi
+
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+
+          total=$(gh issue list --repo "$REPO" --state open --limit 1000 --json number --jq 'length')
+
+          by_label=$(gh issue list --repo "$REPO" --state open --limit 1000 --json labels \
+            --jq '[.[].labels[].name] | group_by(.) | map({label: .[0], count: length}) | sort_by(-.count) | .[] | "- \(.label): \(.count)"')
+
+          new_issues=$(gh issue list --repo "$REPO" --state all --search "created:>=$since" --limit 1000 \
+            --json number,title,createdAt \
+            --jq '.[] | "- #\(.number) \(.title) (opened \(.createdAt))")')
+
+          body=$(printf '## Weekly Issue Report (%s)\n\n**Total open issues:** %s\n\n### Open issues by label\n%s\n\n### Newly opened in the last 7 days\n%s\n' \
+            "$(date -u +%Y-%m-%d)" \
+            "$total" \
+            "${by_label:-_No labeled open issues._}" \
+            "${new_issues:-_No new issues opened._}")
+
+          gh api graphql \
+            -f query='mutation($discussionId: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $discussionId, body: $body}) { comment { url } } }' \
+            -F discussionId="$(gh api graphql -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { id } } }' -F owner="${REPO%/*}" -F name="${REPO#*/}" -F number="$DISCUSSION_NUMBER" --jq '.data.repository.discussion.id')" \
+            -f body="$body"

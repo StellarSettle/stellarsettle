@@ -10,6 +10,13 @@ export type PartialDisputeOpened = {
   disputedAmount: bigint;
   undisputedAmount: bigint;
 };
+export type AuditLogEntry = {
+  eventType: string;
+  shipmentId: string | null;
+  actor: string | null;
+  timestamp: string;
+  ledgerSequence: number;
+};
 type RpcClient = Pick<rpc.Server, "getHealth" | "getEvents">;
 type Logger = { info(data: object, message: string): void; warn(data: object, message: string): void };
 
@@ -69,7 +76,62 @@ export function decodePartialDisputeOpened(event: ContractEvent): PartialDispute
     undisputedAmount: toBigInt(undisputedAmount),
   };
 }
-=======
+
+// Builds an audit log row for any processed Soroban event. Best-effort: fields
+// that cannot be decoded are recorded as null rather than failing the scan.
+export function buildAuditLogEntry(event: ContractEvent): AuditLogEntry {
+  const topics = (event as { topic?: unknown[] }).topic ?? [];
+  let eventType = "unknown";
+  let actor: string | null = null;
+  let shipmentId: string | null = null;
+
+  if (topics.length > 0) {
+    try {
+      eventType = toText(topics[0]);
+    } catch {
+      eventType = "unknown";
+    }
+  }
+  if (topics.length > 1) {
+    try {
+      actor = toText(topics[1]);
+    } catch {
+      actor = null;
+    }
+  }
+
+  const partialDispute = decodePartialDisputeOpened(event);
+  if (partialDispute) {
+    shipmentId = partialDispute.shipmentId;
+  } else {
+    const value = (event as { value?: unknown }).value;
+    const fields = Array.isArray(value)
+      ? value
+      : value && typeof value === "object" && "map" in value
+        ? (value as { map: unknown[] }).map
+        : undefined;
+    if (fields && fields.length > 0) {
+      try {
+        shipmentId = toText(fields[0]);
+      } catch {
+        shipmentId = null;
+      }
+    }
+  }
+
+  const rawTimestamp = (event as { ledgerClosedAt?: unknown }).ledgerClosedAt;
+  const timestamp = typeof rawTimestamp === "string" && rawTimestamp.length > 0
+    ? rawTimestamp
+    : new Date().toISOString();
+
+  return {
+    eventType,
+    shipmentId,
+    actor,
+    timestamp,
+    ledgerSequence: event.ledger,
+  };
+}
 
 export const RETRY_DEFAULTS = { maxAttempts: 4, baseDelayMs: 250 };
 
@@ -112,6 +174,7 @@ export class EventMonitor {
     maxPages: number;
     save: (checkpoint: ScanCheckpoint) => void;
     process: (event: ContractEvent) => void;
+    recordAudit?: (entry: AuditLogEntry) => void;
     log: Logger;
     retry?: { maxAttempts: number; baseDelayMs: number };
   }) {
@@ -187,26 +250,10 @@ export class EventMonitor {
             "Decoded PartialDisputeOpened event",
           );
         }
+        this.options.recordAudit?.(buildAuditLogEntry(event));
         this.options.process(event);
       }
       if (reachedEnd || page.events.length < 100) {
-        const state = { ...this.checkpoint, lastScannedLedger: range.end - 1 };
-        // Event writes happen first; advancing only after a complete range
-        // makes crash/retry delivery at-least-once (the DB deduplicates IDs).
-        this.options.save(state);
-        this.checkpoint = state;
-        this.range = undefined;
-        next = state.lastScannedLedger + 1;
-      } else {
-        if (!page.cursor || page.cursor === range.cursor) {
-          throw new Error("RPC event pagination did not advance; checkpoint retained");
-        }
-        range.cursor = page.cursor;
-      }
-    }
-    if (!this.startupComplete && this.checkpoint.lastScannedLedger! >= this.target!) {
-      this.startupComplete = true;
-      this.options.log.info({ lastScannedLedger: this.lastScannedLedger }, "Startup event backfill complete");
-    }
-  }
-}
+        const state = { ...this.checkpoint, lastScannedLedger: range.end - 1
+
+/* … truncated 770 chars — edit only what you need near the top … */
