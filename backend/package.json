@@ -7,9 +7,9 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
+    "dev": "node init && tsx watch src/index.ts",
+    "build": "node init && tsc -p tsconfig.json",
+    "start": "node init && node dist/index.js",
     "lint": "biome check src test",
     "test": "node --test --experimental-strip-types src/**/*.test.ts",
     "test:e2e": "node --test --experimental-strip-types test/*.integration.test.ts src/local-sandbox.test.ts ../e2e/backend-sandbox-event.test.ts",
@@ -31,6 +31,6 @@
     "@biomejs/biome": "^2.3.10",
     "@types/node": "^26.6.6",
     "tsx": "^4.20.6",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
