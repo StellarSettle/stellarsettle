@@ -54,6 +54,7 @@ import { ShipmentMilestones } from "./components/ShipmentMilestones";
 import { TopUpForm } from "./components/TopUpForm";
 import { VaultPage } from "./components/VaultPage";
 import { EscrowBalanceHeader } from "./components/EscrowBalanceHeader";
+import { ExtensionWorkflow } from "./components/ExtensionWorkflow";
 import { clearWalletSession, saveWalletSession } from "./lib/walletSession";
 import type { WalletId } from "./lib/wallets";
 import { useTranslation } from "react-i18next";
@@ -290,9 +291,8 @@ function App() {
   async function loadShipment(address: string, id: string) {
     setLoading(true);
     try {
-      setShipment(await getShipmentSummary(wallet.address, shipmentId.trim()));
-      saveLastShipmentId(shipmentId.trim());
-      const [summary, full] = await Promise.all([getShipmentSummary(address, id), getShipment(address, id)]);
+      saveLastShipmentId(id);
+      const [summary, full] = await Promise.all([getShipmentSummary(address, id), getShipmentDetail(address, id)]);
       setShipment(summary);
       setDetail(full);
     } catch (cause) {
@@ -618,6 +618,7 @@ function App() {
                   <button className="primary-button" disabled={writing}>{writing ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}{writing ? t("metadata.signing") : t("metadata.save")}</button>
                 </form>}
                 {wallet && <ShipmentMilestones key={shipment.id} wallet={wallet} shipmentId={shipment.id} onShipmentChanged={refreshShipment} onError={setError} onNotice={setNotice} />}
+                {wallet && detail && <ExtensionWorkflow wallet={wallet} shipment={detail} onUpdated={refreshShipment} onError={setError} onNotice={setNotice} />}
               </div> : <div className="empty-shipment"><span className="empty-icon"><FileSearch size={23} /></span><strong>Shipment details appear here</strong><span>Look up a shipment ID to inspect escrow, milestone, and dispute status.</span></div>}
               <div className="panel-bottom-note"><span>Amounts shown in the token's smallest units.</span><a href={`https://stellar.expert/explorer/${appNetwork}/contract/${configuredContractId || ""}`} target="_blank" rel="noreferrer">View contract <ExternalLink size={13} /></a></div>
             </section>

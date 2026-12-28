@@ -46,6 +46,39 @@ export type MilestoneSplitProposal = {
   proposer: string;
   parts: MilestoneSplitPart[];
 };
+export type ShipmentDetail = {
+  id: string;
+  status: string;
+  buyers: string[];
+  supplier: string;
+  logistics: string;
+  arbiter: string;
+  token: string;
+  total_amount: string;
+  released_amount: string;
+  milestone_count: number;
+  open_disputes: number;
+  created_at: number;
+  milestones: Milestone[];
+  arbiter: string;
+  logistics: string;
+  audit_log?: { action: string; caller: string }[];
+};
+export type CreateShipmentInput = {
+  shipmentId: string;
+  supplier: string;
+  logistics: string;
+  arbiter: string;
+  token: string;
+  totalAmount: string;
+  milestoneMode: "Sequential" | "Parallel";
+  milestones: { name: string; paymentPercent: number }[];
+};
+export type ExtensionState = {
+  milestoneIndex: number;
+  deadline: number;
+  pending: { extraLedgers: number; reason: string } | null;
+};
 
 function requireContract(): Contract {
   if (!contractId) throw new Error("Set VITE_STELLAR_CONTRACT_ID in frontend/.env.local first.");
@@ -203,6 +236,43 @@ export async function getMilestones(address: string, shipmentId: string): Promis
   }));
 }
 
+export async function getShipmentDetail(address: string, shipmentId: string): Promise<ShipmentDetail> {
+  const shipment = await readContract(address, "get_shipment", scString(shipmentId)) as {
+    id: string;
+    status: unknown;
+    buyers: string[];
+    supplier: string;
+    logistics: string;
+    arbiter: string;
+    token: string;
+    total_amount: number | string;
+    released_amount: number | string;
+    milestones: { name: string; payment_percent: number; status: unknown }[];
+    open_dispute_count?: number;
+    created_at: number;
+  };
+  return {
+    id: String(shipment.id ?? shipmentId),
+    status: enumName(shipment.status),
+    buyers: shipment.buyers,
+    supplier: shipment.supplier,
+    logistics: shipment.logistics,
+    arbiter: shipment.arbiter,
+    token: shipment.token,
+    total_amount: String(shipment.total_amount ?? "0"),
+    released_amount: String(shipment.released_amount ?? "0"),
+    milestone_count: shipment.milestones.length,
+    open_disputes: Number(shipment.open_dispute_count ?? 0),
+    created_at: Number(shipment.created_at ?? 0),
+    milestones: shipment.milestones.map((milestone, index) => ({
+      index,
+      name: milestone.name,
+      payment_percent: Number(milestone.payment_percent),
+      status: enumName(milestone.status),
+    })),
+  };
+}
+
 export async function getMaxEvidencePerMilestone(address: string): Promise<number> {
   return Number(await readContract(address, "get_max_evidence_per_milestone"));
 }
@@ -318,12 +388,205 @@ export async function approveMilestoneSplit(wallet: Wallet, shipmentId: string, 
   );
 }
 
+function scMilestone(name: string, paymentPercent: number): xdr.ScVal {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({ key: scSymbol("deadline_ledger"), val: scU32(0) }),
+    new xdr.ScMapEntry({ key: scSymbol("dispute_opened_ledger"), val: scNone() }),
+    new xdr.ScMapEntry({ key: scSymbol("name"), val: scString(name.trim()) }),
+    new xdr.ScMapEntry({ key: scSymbol("payment_percent"), val: scU32(paymentPercent) }),
+    new xdr.ScMapEntry({ key: scSymbol("penalty_bps_per_ledger"), val: scU32(0) }),
+    new xdr.ScMapEntry({ key: scSymbol("proof_hash"), val: scString("") }),
+    new xdr.ScMapEntry({ key: scSymbol("proof_submitted_ledger"), val: scNone() }),
+    new xdr.ScMapEntry({ key: scSymbol("release_after_ledger"), val: scU32(0) }),
+    new xdr.ScMapEntry({ key: scSymbol("status"), val: xdr.ScVal.scvVec([scSymbol("Pending")]) }),
+  ]);
+}
+
+function scShipmentOptions(milestoneMode: "Sequential" | "Parallel"): xdr.ScVal {
+  return nativeToScVal({
+    arbiter_fee_bps: 0,
+    arbiter_panel: [],
+    backup_arbiter: null,
+    confirmation_cooldown_ledgers: null,
+    deadlines: [],
+    dispute_bond_amount: "0",
+    dispute_bond_bps: 0,
+    dispute_cooldown_ledgers: 0,
+    dispute_timeout_seconds: 0,
+    expires_at_ledger: null,
+    fund_from_vault: false,
+    grace_period_ledgers: 0,
+    holdback_ledgers: 0,
+    inspected_milestones: [],
+    inspector: null,
+    jurisdiction: null,
+    late_penalty_bps_per_ledger: 0,
+    logistics_fee_bps: 0,
+    metadata_hash: null,
+    milestone_mode: milestoneMode,
+    milestone_quantities: [],
+    milestone_splits: [],
+    milestone_suppliers: [],
+    penalty_bps: 0,
+    proof_submitters: [],
+    quality_grades: [],
+    refund_recipient: null,
+    require_dual_attestation: false,
+    retainage_bps: 0,
+    response_deadline: 0,
+    review_window_ledgers: null,
+    supplier_collateral: "0",
+    warranty_bps: 0,
+    warranty_ledgers: 0,
+  });
+}
+
+export async function createShipment(wallet: Wallet, input: CreateShipmentInput): Promise<string> {
+  const milestones = xdr.ScVal.scvVec(input.milestones.map((milestone) =>
+    scMilestone(milestone.name, milestone.paymentPercent)));
+  return invokeContract(
+    wallet,
+    "create shipment",
+    "create_shipment",
+    scString(input.shipmentId),
+    xdr.ScVal.scvVec([scAddress(wallet.address)]),
+    scAddress(input.supplier),
+    scAddress(input.logistics),
+    scAddress(input.arbiter),
+    scAddress(input.token),
+    scI128(input.totalAmount),
+    milestones,
+    scShipmentOptions(input.milestoneMode),
+  );
+}
+
+export async function createShipmentFromTemplate(
+  wallet: Wallet,
+  input: Omit<CreateShipmentInput, "milestones" | "milestoneMode"> & { templateName: string; milestoneMode: "Sequential" | "Parallel" },
+): Promise<string> {
+  return invokeContract(
+    wallet,
+    "create shipment from template",
+    "create_shipment_from_template",
+    scString(input.shipmentId),
+    xdr.ScVal.scvVec([scAddress(wallet.address)]),
+    scAddress(input.supplier),
+    scAddress(input.logistics),
+    scAddress(input.arbiter),
+    scAddress(input.token),
+    scI128(input.totalAmount),
+    scString(input.templateName),
+    scShipmentOptions(input.milestoneMode),
+  );
+}
+
+export async function saveMilestoneTemplate(
+  wallet: Wallet,
+  name: string,
+  milestones: { name: string; paymentPercent: number }[],
+): Promise<string> {
+  return invokeContract(
+    wallet,
+    "save milestone template",
+    "save_milestone_template",
+    scAddress(wallet.address),
+    scString(name),
+    xdr.ScVal.scvVec(milestones.map((milestone) => scMilestone(milestone.name, milestone.paymentPercent))),
+  );
+}
+
+export async function listMilestoneTemplates(address: string): Promise<string[]> {
+  const result = await readContract(address, "list_milestone_templates", scAddress(address));
+  return (Array.isArray(result) ? result : []).map(String);
+}
+
+export async function getMilestoneTemplate(address: string, name: string): Promise<Milestone[]> {
+  const result = await readContract(address, "get_milestone_template", scAddress(address), scString(name)) as {
+    name: string;
+    payment_percent: number;
+  }[];
+  return (Array.isArray(result) ? result : []).map((milestone, index) => ({
+    index,
+    name: milestone.name,
+    payment_percent: Number(milestone.payment_percent),
+    status: "Pending",
+  }));
+}
+
+export async function requestExtension(
+  wallet: Wallet,
+  shipmentId: string,
+  milestoneIndex: number,
+  extraLedgers: number,
+  reason?: string,
+): Promise<string> {
+  if (reason !== undefined) {
+    return invokeContract(
+      wallet,
+      "extension request",
+      "request_extension_with_reason",
+      scAddress(wallet.address),
+      scString(shipmentId),
+      scU32(milestoneIndex),
+      scU32(extraLedgers),
+      scString(reason),
+    );
+  }
+  return invokeContract(
+    wallet,
+    "extension request",
+    "request_extension",
+    scAddress(wallet.address),
+    scString(shipmentId),
+    scU32(milestoneIndex),
+    scU32(extraLedgers),
+  );
+}
+
+export async function approveExtension(wallet: Wallet, shipmentId: string, milestoneIndex: number): Promise<string> {
+  return invokeContract(
+    wallet,
+    "extension approval",
+    "approve_extension",
+    scAddress(wallet.address),
+    scString(shipmentId),
+    scU32(milestoneIndex),
+  );
+}
+
+export async function denyExtension(wallet: Wallet, shipmentId: string, milestoneIndex: number): Promise<string> {
+  return invokeContract(
+    wallet,
+    "extension denial",
+    "deny_extension",
+    scAddress(wallet.address),
+    scString(shipmentId),
+    scU32(milestoneIndex),
+  );
+}
+
+export async function getExtensionState(address: string, shipmentId: string, milestoneIndex: number): Promise<ExtensionState> {
+  const [deadline, pending] = await Promise.all([
+    readContract(address, "get_milestone_deadline", scString(shipmentId), scU32(milestoneIndex)),
+    readContract(address, "get_extension_request", scString(shipmentId), scU32(milestoneIndex)),
+  ]);
+  const request = pending as { extra_ledgers?: number; reason?: string } | null;
+  return {
+    milestoneIndex,
+    deadline: Number(deadline ?? 0),
+    pending: request ? {
+      extraLedgers: Number(request.extra_ledgers ?? 0),
+      reason: String(request.reason ?? ""),
+    } : null,
+  };
+}
+
 export function getShipmentSummary(address: string, shipmentId: string): Promise<Shipment> {
   return readContract<Shipment>(address, "get_shipment_summary", scString(shipmentId));
 }
 
 export function setShipmentMetadata(wallet: Wallet, shipmentId: string, key: string, value: string): Promise<string> {
-  return invokeContract(wallet, "set_shipment_metadata", scAddress(wallet.address), scString(shipmentId), scSymbol(key), scString(value));
+  return invokeContract(wallet, "metadata", "set_shipment_metadata", scAddress(wallet.address), scString(shipmentId), scSymbol(key), scString(value));
 }
 
 // ---- Admin ----
@@ -341,15 +604,15 @@ export function getFeeConfig(address: string): Promise<FeeConfig | null> {
 }
 
 export function setPaused(wallet: Wallet, paused: boolean): Promise<string> {
-  return invokeContract(wallet, paused ? "pause" : "unpause", scAddress(wallet.address));
+  return invokeContract(wallet, paused ? "pause" : "unpause", "set_paused", scAddress(wallet.address), xdr.ScVal.scvBool(paused));
 }
 
 export function setRole(wallet: Wallet, role: Role, target: string, grant: boolean): Promise<string> {
-  return invokeContract(wallet, grant ? "grant_role" : "revoke_role", scAddress(wallet.address), scEnum(role), scAddress(target));
+  return invokeContract(wallet, grant ? "grant role" : "revoke role", grant ? "grant_role" : "revoke_role", scAddress(wallet.address), scEnum(role), scAddress(target));
 }
 
 export function setFeeConfig(wallet: Wallet, feeBps: number, treasury: string): Promise<string> {
-  return invokeContract(wallet, "set_fee_config", scAddress(wallet.address), scU32(feeBps), scAddress(treasury));
+  return invokeContract(wallet, "fee config", "set_fee_config", scAddress(wallet.address), scU32(feeBps), scAddress(treasury));
 }
 
 // ---- Arbiter ----
@@ -364,7 +627,7 @@ export async function getArbiterDisputes(arbiter: string): Promise<DisputeEntry[
 }
 
 export function resolveDispute(wallet: Wallet, shipmentId: string, milestoneIndex: number, approve: boolean): Promise<string> {
-  return invokeContract(wallet, "resolve_dispute", scAddress(wallet.address), scString(shipmentId), scU32(milestoneIndex), xdr.ScVal.scvBool(approve), scNone());
+  return invokeContract(wallet, "resolve dispute", "resolve_dispute", scAddress(wallet.address), scString(shipmentId), scU32(milestoneIndex), xdr.ScVal.scvBool(approve), scNone());
 }
 
 export const appNetwork = network;

@@ -310,6 +310,7 @@ pub struct AmendmentEntry {
 #[derive(Clone)]
 pub struct ExtensionReq {
     pub extra_ledgers: u32,
+    pub reason: String,
 }
 
 /// Optional platform fee configuration.
@@ -6226,7 +6227,37 @@ impl StellarSettleContract {
         milestone_index: u32,
         extra_ledgers: u32,
     ) {
+        let reason = String::from_str(&env, "");
+        Self::request_extension_inner(env, caller, shipment_id, milestone_index, extra_ledgers, reason);
+    }
+
+    /// Supplier requests an extension with an explanation for the buyer.
+    pub fn request_extension_with_reason(
+        env: Env,
+        caller: Address,
+        shipment_id: String,
+        milestone_index: u32,
+        extra_ledgers: u32,
+        reason: String,
+    ) {
+        Self::request_extension_inner(env, caller, shipment_id, milestone_index, extra_ledgers, reason);
+    }
+
+    fn request_extension_inner(
+        env: Env,
+        caller: Address,
+        shipment_id: String,
+        milestone_index: u32,
+        extra_ledgers: u32,
+        reason: String,
+    ) {
         Self::assert_not_paused(&env);
+        if extra_ledgers == 0 {
+            panic!("extra ledgers must be positive");
+        }
+        if reason.len() > 1000 {
+            panic!("extension reason too long");
+        }
         let shipment = Self::get_shipment_internal(&env, &shipment_id);
         if shipment.status != ShipmentStatus::Active {
             panic!("shipment is not active");
@@ -6273,7 +6304,7 @@ impl StellarSettleContract {
 
         env.storage()
             .persistent()
-            .set(&key, &ExtensionReq { extra_ledgers });
+            .set(&key, &ExtensionReq { extra_ledgers, reason });
         env.storage().persistent().extend_ttl(
             &key,
             constants::TTL_INITIAL_LEDGERS,
@@ -6344,6 +6375,17 @@ impl StellarSettleContract {
             .persistent()
             .get(&DataKeyExt::MilestoneDeadline(shipment_id, milestone_index))
             .unwrap_or(0)
+    }
+
+    /// Returns the pending extension request for a milestone, if any.
+    pub fn get_extension_request(
+        env: Env,
+        shipment_id: String,
+        milestone_index: u32,
+    ) -> Option<ExtensionReq> {
+        env.storage()
+            .persistent()
+            .get(&DataKeyExt::ExtensionRequest(shipment_id, milestone_index))
     }
 
     // ----------------------------------------------------------

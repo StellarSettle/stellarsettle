@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, LoaderCircle, Plus, WalletCards, X } from "lucide-react";
-import { createShipment, type CreateShipmentInput, type Wallet } from "../lib/stellar";
+import { createShipment, createShipmentFromTemplate, getMilestoneTemplate, listMilestoneTemplates, saveMilestoneTemplate, type CreateShipmentInput, type Wallet } from "../lib/stellar";
 import { errorMessage } from "../lib/format";
 
 type MilestoneRow = { name: string; percent: string };
@@ -27,6 +27,9 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
   const [milestoneMode, setMilestoneMode] = useState<CreateShipmentInput["milestoneMode"]>("Sequential");
   const [milestones, setMilestones] = useState<MilestoneRow[]>(initialMilestones);
   const [submitting, setSubmitting] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templates, setTemplates] = useState<string[]>([]);
+  const [templateBusy, setTemplateBusy] = useState(false);
 
   const percentTotal = milestones.reduce((sum, row) => sum + (Number(row.percent) || 0), 0);
   const amountValid = /^\d+$/.test(totalAmount.trim()) && BigInt(totalAmount.trim()) > 0n;
@@ -34,6 +37,39 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
 
   function updateMilestone(index: number, patch: Partial<MilestoneRow>) {
     setMilestones((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  async function handleSaveTemplate() {
+    if (!wallet) return;
+    if (!templateName.trim()) { onError("Template name is required."); return; }
+    if (!milestonesValid) { onError("Milestone percentages must be positive and add up to 100."); return; }
+    setTemplateBusy(true);
+    try {
+      await saveMilestoneTemplate(wallet, templateName.trim(), milestones.map((row) => ({ name: row.name.trim(), paymentPercent: Number(row.percent) })));
+      setTemplates((items) => items.includes(templateName.trim()) ? items : [...items, templateName.trim()]);
+    } catch (cause) {
+      onError(errorMessage(cause, "Could not save template."));
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  async function handleUseTemplate() {
+    if (!wallet) return;
+    setTemplateBusy(true);
+    try {
+      const names = await listMilestoneTemplates(wallet.address);
+      setTemplates(names);
+      if (!names.length) { onError("No saved templates available."); return; }
+      const name = templateName.trim() || names[0];
+      const saved = await getMilestoneTemplate(wallet.address, name);
+      setTemplateName(name);
+      setMilestones(saved.map((row) => ({ name: row.name, percent: String(row.payment_percent) })));
+    } catch (cause) {
+      onError(errorMessage(cause, "Could not load template."));
+    } finally {
+      setTemplateBusy(false);
+    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -51,7 +87,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
     setSubmitting(true);
     onStart();
     try {
-      const hash = await createShipment(wallet, {
+      const common = {
         shipmentId: id,
         supplier: supplier.trim(),
         logistics: logistics.trim(),
@@ -59,8 +95,13 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
         token: token.trim(),
         totalAmount: totalAmount.trim(),
         milestoneMode,
-        milestones: milestones.map((row) => ({ name: row.name.trim(), paymentPercent: Number(row.percent) })),
-      });
+      };
+      const hash = templateName.trim()
+        ? await createShipmentFromTemplate(wallet, { ...common, templateName: templateName.trim() })
+        : await createShipment(wallet, {
+            ...common,
+            milestones: milestones.map((row) => ({ name: row.name.trim(), paymentPercent: Number(row.percent) })),
+          });
       setShipmentId("");
       setSupplier("");
       setLogistics("");
@@ -68,6 +109,7 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
       setToken("");
       setTotalAmount("");
       setMilestones(initialMilestones);
+      setTemplateName("");
       await onCreated(id, hash);
     } catch (cause) {
       onError(errorMessage(cause, "Shipment creation failed."));
@@ -95,6 +137,12 @@ export function CreateShipmentForm({ wallet, onStart, onCreated, onError }: Prop
         </div>
         <div className="milestone-editor">
           <div className="milestone-editor-head"><span>MILESTONES</span><span className={percentTotal === 100 ? "" : "text-coral"}>{percentTotal}% of 100%</span></div>
+          <div className="template-controls">
+            <input aria-label="Template name" placeholder="Template name" value={templateName} onChange={(event) => setTemplateName(event.target.value)} list="shipment-template-names" />
+            <datalist id="shipment-template-names">{templates.map((name) => <option key={name} value={name} />)}</datalist>
+            <button type="button" className="filter-button" disabled={!wallet || templateBusy} onClick={handleUseTemplate}>Use template</button>
+            <button type="button" className="text-button" disabled={!wallet || templateBusy} onClick={handleSaveTemplate}>Save as template</button>
+          </div>
           {milestones.map((row, index) => <div className="milestone-row" key={index}>
             <input aria-label={`Milestone ${index + 1} name`} placeholder="Milestone name" value={row.name} onChange={(event) => updateMilestone(index, { name: event.target.value })} required />
             <input aria-label={`Milestone ${index + 1} percent`} type="number" min={1} max={100} value={row.percent} onChange={(event) => updateMilestone(index, { percent: event.target.value })} required />
