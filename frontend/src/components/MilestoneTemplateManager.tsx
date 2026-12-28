@@ -4,9 +4,18 @@ import { xdr } from "@stellar/stellar-sdk";
 import type { Wallet } from "../lib/stellar";
 import { invokeContract, queryContract, scAddr, scStr } from "../lib/contractCalls";
 import { emptyDraft, milestoneToScVal, validateTemplate, type MilestoneDraft, type ShipmentDraft } from "../lib/milestoneTemplates";
+import type { TransactionLifecycleCallbacks } from "./ShipmentWorkbench";
 import "./MilestoneTemplateManager.css";
 
-export function MilestoneTemplateManager({ wallet, onUseTemplate }: { wallet: Wallet | null; onUseTemplate?: (draft: ShipmentDraft) => void }) {
+export function MilestoneTemplateManager({
+  wallet,
+  onUseTemplate,
+  transactionCallbacks,
+}: {
+  wallet: Wallet | null;
+  onUseTemplate?: (draft: ShipmentDraft) => void;
+  transactionCallbacks?: TransactionLifecycleCallbacks;
+}) {
   const [templates, setTemplates] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [milestones, setMilestones] = useState<MilestoneDraft[]>([{ name: "", percent: "100" }]);
@@ -46,7 +55,16 @@ export function MilestoneTemplateManager({ wallet, onUseTemplate }: { wallet: Wa
     setNotice("");
     try {
       const list = xdr.ScVal.scvVec(milestones.map(milestoneToScVal));
-      const hash = await invokeContract(wallet, "save_milestone_template", [scAddr(wallet.address), scStr(name.trim()), list]);
+      const hash = await invokeContract(
+        wallet,
+        "save_milestone_template",
+        [scAddr(wallet.address), scStr(name.trim()), list],
+        {
+          onSubmitted: transactionCallbacks?.onSubmitted,
+          onConfirmed: transactionCallbacks?.onConfirmed,
+          onFailed: (_code, message) => transactionCallbacks?.onFailed(message),
+        },
+      );
       setNotice(`Template saved · ${hash.slice(0, 12)}…`);
       setName("");
       setMilestones([{ name: "", percent: "100" }]);
